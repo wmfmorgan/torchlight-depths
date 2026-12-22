@@ -487,6 +487,13 @@ function buildLevel(d){
        box(0.1,0.7,0.74,MAT.woodDark,W2x(px)-0.3,0.35,W2z(pz),levelGroup);
        box(0.1,0.7,0.74,MAT.woodDark,W2x(px)+0.3,0.35,W2z(pz),levelGroup);
        box(0.7,0.7,0.1,MAT.woodDark,W2x(px),0.35,W2z(pz)-0.3,levelGroup);
+       const ironBandMat=new THREE.MeshStandardMaterial({color:0x3a3f47,roughness:0.38,metalness:0.85});
+       box(0.07,0.72,0.07,ironBandMat,W2x(px)-0.32,0.35,W2z(pz)-0.32,levelGroup);
+       box(0.07,0.72,0.07,ironBandMat,W2x(px)+0.32,0.35,W2z(pz)-0.32,levelGroup);
+       box(0.07,0.72,0.07,ironBandMat,W2x(px)-0.32,0.35,W2z(pz)+0.32,levelGroup);
+       box(0.07,0.72,0.07,ironBandMat,W2x(px)+0.32,0.35,W2z(pz)+0.32,levelGroup);
+       box(0.74,0.07,0.74,ironBandMat,W2x(px),0.58,W2z(pz),levelGroup);
+       box(0.74,0.07,0.74,ironBandMat,W2x(px),0.13,W2z(pz),levelGroup);
      } else {
        cyl(0.3,0.6,MAT.wood,W2x(px),0.3,W2z(pz),levelGroup);
        cyl(0.325,0.07,MAT.iron,W2x(px),0.18,W2z(pz),levelGroup);
@@ -623,54 +630,71 @@ function spawnEnemy(gx,gz,type){
  const x=gx-gridW/2+0.5, z=gz-gridH/2+0.5; g.position.set(x,0,z);
  let hp=3, speed=1.9, dmgE=1, scale=1, name='MONSTER';
  const parts={};
+ const steelMat=new THREE.MeshStandardMaterial({color:0x6a727d,roughness:0.4,metalness:0.75});
+ const darkIron=new THREE.MeshStandardMaterial({color:0x3a3f47,roughness:0.38,metalness:0.85});
+ const darkEye=new THREE.MeshBasicMaterial({color:0x0a0a08});
+ const amberPin=new THREE.MeshBasicMaterial({color:0xffcc44});
  if(type==='skeleton'){
    name='SKELETON'; hp=4; speed=1.7;
-   box(0.1,0.6,0.1,MAT.bone,0,1.25,0,g);
-   for(let i=0;i<3;i++) box(0.48,0.08,0.22,MAT.bone,0,1.18-i*0.16,0,g);
-   box(0.42,0.16,0.26,MAT.bone,0,0.82,0,g);
-   box(0.35,0.4,0.35,MAT.bone,0,1.58,0,g);
-   box(0.28,0.16,0.3,MAT.bone,0,1.36,0.03,g);
-   box(0.36,0.08,0.36,MAT.bone,0,1.8,0,g);
-   const e1=new THREE.Mesh(new THREE.SphereGeometry(0.05,6,6),new THREE.MeshBasicMaterial({color:0xffdd33})); e1.position.set(-0.08,1.6,0.19); g.add(e1); const e2=e1.clone(); e2.position.x=0.08; g.add(e2);
-   box(0.1,0.5,0.1,MAT.bone,-0.35,1.0,0,g); box(0.1,0.5,0.1,MAT.bone,0.35,1.0,0,g);
-   box(0.08,0.45,0.08,MAT.bone,-0.14,0.48,0,g); box(0.08,0.45,0.08,MAT.bone,0.14,0.48,0,g);
-   box(0.5,0.18,0.4,MAT.cloak,0,1.48,-0.05,g); box(0.45,0.6,0.08,MAT.cloak,0,1.05,-0.16,g).rotation.x=0.12;
-   const bl=box(0.07,0.55,0.1,MAT.bone,0.48,1.05,0.15,g); bl.rotation.z=-0.2; cone(0.05,0.14,MAT.bone,0.54,1.36,0.15,g).rotation.z=-0.2; box(0.22,0.06,0.08,MAT.iron,0.46,0.78,0.15,g);
+   cyl(0.045,0.62,MAT.bone,0,1.22,0,g,7);
+   for(let i=0;i<3;i++){ const rib=new THREE.Mesh(new THREE.TorusGeometry(0.22-i*0.02,0.028,6,12,Math.PI),MAT.bone); rib.position.set(0,1.18-i*0.15,0); rib.rotation.x=Math.PI/2; rib.castShadow=true; g.add(rib); box(0.08,0.05,0.05,MAT.bone,0,1.18-i*0.15,0.18,g); }
+   const pelvis=sph(0.13,MAT.bone,0,0.82,0,g,8,6); pelvis.scale.set(1.3,0.8,0.9);
+   sph(0.19,MAT.bone,0,1.58,0,g,12,10);
+   box(0.22,0.15,0.24,MAT.bone,0,1.40,0.02,g);
+   box(0.36,0.05,0.36,MAT.bone,0,1.76,0,g);
+   sph(0.055,darkEye,-0.08,1.60,0.16,g,6,6); sph(0.055,darkEye,0.08,1.60,0.16,g,6,6);
+   sph(0.018,amberPin,-0.08,1.60,0.22,g,6,6); sph(0.018,amberPin,0.08,1.60,0.22,g,6,6);
+   sph(0.04,darkEye,0,1.48,0.19,g,6,6);
+   const armL=new THREE.Group(); armL.position.set(-0.28,1.38,0); g.add(armL); cyl(0.035,0.34,MAT.bone,0,-0.17,0,armL,7); sph(0.045,MAT.bone,0,-0.34,0,armL,7,6); cyl(0.03,0.3,MAT.bone,0,-0.5,0,armL,7); sph(0.04,MAT.bone,0,-0.66,0,armL,7,6);
+   const armR=new THREE.Group(); armR.position.set(0.28,1.38,0); g.add(armR); cyl(0.035,0.34,MAT.bone,0,-0.17,0,armR,7); sph(0.045,MAT.bone,0,-0.34,0,armR,7,6); cyl(0.03,0.3,MAT.bone,0,-0.5,0,armR,7); sph(0.04,MAT.bone,0,-0.66,0,armR,7,6);
+   const legL=new THREE.Group(); legL.position.set(-0.13,0.76,0); g.add(legL); cyl(0.038,0.32,MAT.bone,0,-0.16,0,legL,7); sph(0.045,MAT.bone,0,-0.32,0,legL,7,6); cyl(0.032,0.32,MAT.bone,0,-0.5,0,legL,7); sph(0.04,MAT.bone,0,-0.66,0.04,legL,7,6);
+   const legR=new THREE.Group(); legR.position.set(0.13,0.76,0); g.add(legR); cyl(0.038,0.32,MAT.bone,0,-0.16,0,legR,7); sph(0.045,MAT.bone,0,-0.32,0,legR,7,6); cyl(0.032,0.32,MAT.bone,0,-0.5,0,legR,7); sph(0.04,MAT.bone,0,-0.66,0.04,legR,7,6);
+   sph(0.12,MAT.cloak,0,1.52,-0.06,g,8,6);
+   const cloakMesh=box(0.44,0.55,0.07,MAT.cloak,0,1.08,-0.15,g); cloakMesh.rotation.x=0.12;
+   const bl=box(0.06,0.52,0.09,MAT.bone,0.48,1.02,0.15,g); bl.rotation.z=-0.2; cone(0.05,0.14,MAT.bone,0.53,1.32,0.15,g).rotation.z=-0.2; box(0.22,0.06,0.08,MAT.iron,0.46,0.76,0.15,g);
  } else if(type==='rat'){
    name='RAT'; hp=2; speed=3.4;
-   box(0.5,0.3,0.7,MAT.stoneDark,0,0.3,0,g);
-   const sn=cone(0.13,0.35,MAT.stoneDark,0,0.32,0.55,g,6); sn.rotation.x=Math.PI/2;
-   cone(0.09,0.16,MAT.stoneDark,-0.14,0.48,0.35,g,4); cone(0.09,0.16,MAT.stoneDark,0.14,0.48,0.35,g,4);
-   box(0.12,0.1,0.18,MAT.stoneDark,-0.16,0.12,0.3,g); box(0.12,0.1,0.18,MAT.stoneDark,0.16,0.12,0.3,g);
-   box(0.12,0.1,0.18,MAT.stoneDark,-0.16,0.12,-0.3,g); box(0.12,0.1,0.18,MAT.stoneDark,0.16,0.12,-0.3,g);
-   const t1=cyl(0.04,0.4,MAT.skin,0,0.35,-0.45,g); t1.rotation.x=Math.PI/2-0.3;
-   const t2=cyl(0.03,0.35,MAT.skin,0,0.55,-0.65,g); t2.rotation.x=0.4;
-   const t3=cyl(0.02,0.3,MAT.skin,0,0.75,-0.55,g); t3.rotation.x=0.9;
-   const e1=new THREE.Mesh(new THREE.SphereGeometry(0.04,6,6),new THREE.MeshBasicMaterial({color:0xff3333})); e1.position.set(-0.1,0.4,0.6); g.add(e1); const e2=e1.clone(); e2.position.x=0.1; g.add(e2);
+   const body=sph(0.28,new THREE.MeshStandardMaterial({color:0x4a3a30,roughness:0.95}),0,0.30,0,g,12,10); body.scale.set(0.8,0.65,1.25);
+   const snout=cone(0.12,0.36,new THREE.MeshStandardMaterial({color:0x5a4638,roughness:0.9}),0,0.32,0.52,g,7); snout.rotation.x=Math.PI/2;
+   sph(0.035,new THREE.MeshBasicMaterial({color:0xff5577}),0,0.33,0.70,g,6,6);
+   const earL=sph(0.09,new THREE.MeshStandardMaterial({color:0x3a2c22,roughness:0.95}),-0.14,0.48,0.30,g,8,6); earL.scale.set(1,1,0.45);
+   const earR=sph(0.09,new THREE.MeshStandardMaterial({color:0x3a2c22,roughness:0.95}),0.14,0.48,0.30,g,8,6); earR.scale.set(1,1,0.45);
+   sph(0.045,new THREE.MeshBasicMaterial({color:0xffcccc}),-0.14,0.50,0.38,g,6,6); sph(0.045,new THREE.MeshBasicMaterial({color:0xffcccc}),0.14,0.50,0.38,g,6,6);
+   [[-0.15,0.30],[0.15,0.30],[-0.15,-0.30],[0.15,-0.30]].forEach(o=>{ const f=sph(0.07,MAT.stoneDark,o[0],0.09,o[1],g,7,5); f.scale.set(1.1,0.55,1.4); });
+   const e1=new THREE.Mesh(new THREE.SphereGeometry(0.045,6,6),new THREE.MeshBasicMaterial({color:0xff2222})); e1.position.set(-0.10,0.40,0.60); g.add(e1); const e2=e1.clone(); e2.position.x=0.10; g.add(e2);
+   const tailSegs=[[0,0.32,-0.40,Math.PI/2-0.25,0.04,0.38],[0,0.52,-0.62,0.5,0.032,0.34],[0,0.70,-0.52,1.0,0.024,0.30]];
+   tailSegs.forEach(ts=>{ const seg=cyl(ts[4],ts[5],MAT.skin,ts[0],ts[1],ts[2],g,6); seg.rotation.x=ts[3]; });
  } else if(type==='slime'){
    name='SLIME'; hp=3; speed=1.2;
-   const b=new THREE.Mesh(new THREE.SphereGeometry(0.45,10,8),new THREE.MeshStandardMaterial({color:0x3a9a48,emissive:0x0a3311,transparent:true,opacity:0.78,roughness:0.15,metalness:0.05})); b.scale.y=0.7; b.position.y=0.32; b.castShadow=true; g.add(b); parts.body=b;
-   sph(0.2,new THREE.MeshStandardMaterial({color:0x1f6a28,emissive:0x0a3311,roughness:0.3}),0,0.3,0,g,8,6);
-   [[-0.15,0.45,0.12],[0.18,0.35,-0.1],[0.05,0.5,-0.15]].forEach(p=>{ const bub=sph(0.06,new THREE.MeshStandardMaterial({color:0xbfffcc,transparent:true,opacity:0.7,roughness:0.1}),p[0],p[1],p[2],g,6,5); bub.scale.set(1,1.3,1); });
-   const e1=new THREE.Mesh(new THREE.SphereGeometry(0.06,6,6),new THREE.MeshBasicMaterial({color:0x111111})); e1.position.set(-0.15,0.45,0.38); g.add(e1); const e2=e1.clone(); e2.position.x=0.15; g.add(e2);
-   box(0.1,0.03,0.03,MAT.iron,-0.15,0.36,0.42,g); box(0.1,0.03,0.03,MAT.iron,0.15,0.36,0.42,g);
+   const b=new THREE.Mesh(new THREE.SphereGeometry(0.32,14,12),new THREE.MeshStandardMaterial({color:0x3fae52,emissive:0x0a3311,emissiveIntensity:0.6,transparent:true,opacity:0.82,roughness:0.1,metalness:0.05})); b.scale.set(1.1,0.78,1.1); b.position.y=0.25; b.castShadow=true; g.add(b); parts.body=b;
+   const nuc=sph(0.13,new THREE.MeshStandardMaterial({color:0xbfffcc,emissive:0x55ff77,emissiveIntensity:1.4,roughness:0.2}),0,0.24,0,g,10,8); nuc.scale.set(1,0.85,1);
+   [[-0.18,0.18,0.18],[0.20,0.14,-0.12],[0.05,0.20,-0.18]].forEach(p=>{ const bub=sph(0.05,new THREE.MeshStandardMaterial({color:0xd8ffe0,transparent:true,opacity:0.75,roughness:0.08}),p[0],p[1],p[2],g,6,5); bub.scale.set(1,1.3,1); });
+   const eyeMat=new THREE.MeshStandardMaterial({color:0x101418,roughness:0.05,metalness:0.2});
+   sph(0.055,eyeMat,-0.14,0.34,0.31,g,10,8); sph(0.055,eyeMat,0.14,0.34,0.31,g,10,8);
+   sph(0.016,new THREE.MeshBasicMaterial({color:0xffffff}),-0.12,0.37,0.36,g,5,5); sph(0.016,new THREE.MeshBasicMaterial({color:0xffffff}),0.16,0.37,0.36,g,5,5);
+   box(0.08,0.02,0.02,MAT.iron,-0.14,0.27,0.34,g); box(0.08,0.02,0.02,MAT.iron,0.14,0.27,0.34,g);
  } else {
    name='BONE LORD'; hp=22+depth*4; speed=1.8; scale=1.7; dmgE=2;
-   box(0.1,0.9,0.1,MAT.bone,0,1.45,0,g);
-   for(let i=0;i<4;i++) box(0.66,0.09,0.26,MAT.bone,0,1.65-i*0.18,0,g);
-   box(0.5,0.55,0.5,MAT.bone,0,2.1,0,g);
-   box(0.38,0.18,0.4,MAT.bone,0,1.82,0.03,g);
+   cyl(0.06,0.92,MAT.bone,0,1.45,0,g,7);
+   for(let i=0;i<4;i++){ const rib=new THREE.Mesh(new THREE.TorusGeometry(0.30-i*0.02,0.03,6,14,Math.PI),MAT.bone); rib.position.set(0,1.62-i*0.17,0); rib.rotation.x=Math.PI/2; rib.castShadow=true; g.add(rib); }
+   sph(0.27,MAT.bone,0,2.10,0,g,12,10);
+   box(0.30,0.18,0.32,MAT.bone,0,1.84,0.03,g);
    cone(0.09,0.5,MAT.bone,-0.32,2.5,0,g,6).rotation.z=0.55; cone(0.09,0.5,MAT.bone,0.32,2.5,0,g,6).rotation.z=-0.55;
+   const crown=tor(0.24,0.045,darkIron,0,2.32,0,g); crown.rotation.x=Math.PI/2;
+   for(let ci=0;ci<6;ci++){ const a=ci/6*Math.PI*2; cone(0.045,0.16,darkIron,Math.cos(a)*0.24,2.46,Math.sin(a)*0.24,g,5); }
    cone(0.07,0.35,MAT.bone,-0.2,2.55,0,g,6); cone(0.07,0.35,MAT.bone,0.2,2.55,0,g,6);
-   sph(0.22,MAT.iron,-0.55,1.95,0,g,8,6); sph(0.22,MAT.iron,0.55,1.95,0,g,8,6);
-   cone(0.07,0.3,MAT.iron,-0.65,2.2,0,g,5); cone(0.07,0.3,MAT.iron,0.65,2.2,0,g,5);
-   cone(0.06,0.26,MAT.iron,-0.5,2.18,0.15,g,5); cone(0.06,0.26,MAT.iron,0.5,2.18,0.15,g,5);
-   box(0.18,0.7,0.18,MAT.bone,-0.55,1.4,0,g); box(0.18,0.7,0.18,MAT.bone,0.55,1.4,0,g);
-   box(0.45,0.55,0.3,MAT.bone,-0.2,0.7,0,g); box(0.45,0.55,0.3,MAT.bone,0.2,0.7,0,g);
-   const core=sph(0.16,new THREE.MeshStandardMaterial({color:0xff5500,emissive:0xff3300,emissiveIntensity:1.6,roughness:0.4}),0,1.45,0.2,g,8,6);
+   sph(0.20,darkIron,-0.55,1.95,0,g,10,8); sph(0.20,darkIron,0.55,1.95,0,g,10,8);
+   cone(0.07,0.3,darkIron,-0.65,2.2,0,g,5); cone(0.07,0.3,darkIron,0.65,2.2,0,g,5);
+   cone(0.06,0.26,darkIron,-0.5,2.18,0.15,g,5); cone(0.06,0.26,darkIron,0.5,2.18,0.15,g,5);
+   const mantle=box(0.62,0.85,0.08,MAT.red,0,1.25,-0.22,g); mantle.rotation.x=0.10;
+   const armLB=new THREE.Group(); armLB.position.set(-0.55,1.85,0); g.add(armLB); cyl(0.05,0.38,MAT.bone,0,-0.19,0,armLB,7); sph(0.055,MAT.bone,0,-0.38,0,armLB,7,6); cyl(0.045,0.38,MAT.bone,0,-0.58,0,armLB,7); sph(0.05,MAT.bone,0,-0.78,0,armLB,7,6);
+   const armRB=new THREE.Group(); armRB.position.set(0.55,1.85,0); g.add(armRB); cyl(0.05,0.38,MAT.bone,0,-0.19,0,armRB,7); sph(0.055,MAT.bone,0,-0.38,0,armRB,7,6); cyl(0.045,0.38,MAT.bone,0,-0.58,0,armRB,7); sph(0.05,MAT.bone,0,-0.78,0,armRB,7,6);
+   const legLB=new THREE.Group(); legLB.position.set(-0.20,0.95,0); g.add(legLB); cyl(0.06,0.38,MAT.bone,0,-0.19,0,legLB,7); sph(0.06,MAT.bone,0,-0.38,0,legLB,7,6); cyl(0.05,0.38,MAT.bone,0,-0.60,0,legLB,7); sph(0.055,MAT.bone,0,-0.80,0.05,legLB,7,6);
+   const legRB=new THREE.Group(); legRB.position.set(0.20,0.95,0); g.add(legRB); cyl(0.06,0.38,MAT.bone,0,-0.19,0,legRB,7); sph(0.06,MAT.bone,0,-0.38,0,legRB,7,6); cyl(0.05,0.38,MAT.bone,0,-0.60,0,legRB,7); sph(0.055,MAT.bone,0,-0.80,0.05,legRB,7,6);
+   const core=sph(0.16,new THREE.MeshStandardMaterial({color:0xff5500,emissive:0xff3300,emissiveIntensity:1.6,roughness:0.4}),0,1.45,0.22,g,8,6);
    box(0.14,0.95,0.22,MAT.iron,0.8,1.15,0.2,g); cone(0.1,0.25,MAT.iron,0.8,1.7,0.2,g,4);
    box(0.45,0.09,0.2,MAT.gold,0.8,0.68,0.2,g); sph(0.09,MAT.gold,0.8,0.58,0.2,g,8,6);
-   const e1=new THREE.Mesh(new THREE.SphereGeometry(0.08,6,6),new THREE.MeshBasicMaterial({color:0xffaa00})); e1.position.set(-0.12,2.15,0.26); g.add(e1); const e2=e1.clone(); e2.position.x=0.12; g.add(e2);
+   const e1=new THREE.Mesh(new THREE.SphereGeometry(0.08,6,6),new THREE.MeshBasicMaterial({color:0xff2020})); e1.position.set(-0.12,2.12,0.24); g.add(e1); const e2=e1.clone(); e2.position.x=0.12; g.add(e2);
    const rim=new THREE.PointLight(0xff8833,1.2,6,1.6); rim.position.set(0,1,0.5); g.add(rim); boss={ref:null};
  }
  g.scale.setScalar(scale);
@@ -688,21 +712,58 @@ function burst(x,y,z,color,n=10){ for(let i=0;i<n;i++) particles.push({mesh:box(
 function buildHero(){
  hero=new THREE.Group(); hero.userData.level=true; scene.add(hero);
  const parts={};
- box(0.5,0.6,0.32,MAT.cloak,0,1.0,0,hero); parts.torso=hero.children[0];
- box(0.52,1.15,0.08,MAT.cloak,0,0.85,-0.22,hero).rotation.x=0.08;
- box(0.4,0.35,0.06,MAT.cloak,0,0.45,-0.24,hero).rotation.x=0.2;
- box(0.42,0.5,0.3,new THREE.MeshStandardMaterial({color:0x6a727d,roughness:0.4,metalness:0.75}),0,1.05,0.05,hero);
- box(0.44,0.08,0.32,MAT.iron,0,0.82,0.05,hero);
- box(0.1,0.12,0.05,MAT.gold,0,0.82,0.22,hero);
- sph(0.16,new THREE.MeshStandardMaterial({color:0x6a727d,roughness:0.4,metalness:0.75}),-0.34,1.32,0,hero,8,6);
- sph(0.16,new THREE.MeshStandardMaterial({color:0x6a727d,roughness:0.4,metalness:0.75}),0.34,1.32,0,hero,8,6);
- cone(0.06,0.14,MAT.iron,-0.38,1.48,0,hero,5); cone(0.06,0.14,MAT.iron,0.38,1.48,0,hero,5);
- const head=box(0.38,0.38,0.38,MAT.skin,0,1.55,0,hero); parts.head=head;
- cone(0.34,0.42,MAT.cloak,0,1.85,-0.03,hero,8);
- box(0.45,0.2,0.45,MAT.cloak,0,1.78,0,hero);
- box(0.14,0.5,0.14,MAT.cloak,-0.32,1.0,0,hero); parts.armL=hero.children[hero.children.length-1];
- const armR=box(0.14,0.5,0.14,MAT.skin,0.34,1.0,0.1,hero); parts.armR=armR;
- sph(0.11,MAT.iron,-0.32,0.78,0,hero,8,6); sph(0.11,MAT.iron,0.34,0.78,0.1,hero,8,6);
+ const steelMat=new THREE.MeshStandardMaterial({color:0x7a8494,roughness:0.38,metalness:0.78});
+ const steelDark=new THREE.MeshStandardMaterial({color:0x565f6d,roughness:0.45,metalness:0.72});
+ const leatherMat=new THREE.MeshStandardMaterial({color:0x5a3a22,roughness:0.9,metalness:0.02});
+ const capeMat=new THREE.MeshStandardMaterial({color:0xa81d1d,roughness:0.85,side:THREE.DoubleSide});
+ // torso
+ const chest=new THREE.Mesh(new THREE.CylinderGeometry(0.19,0.14,0.36,10),steelMat); chest.position.set(0,1.08,0.02); chest.castShadow=true; chest.receiveShadow=true; hero.add(chest); parts.torso=chest;
+ const chestFront=sph(0.16,steelMat,0,1.08,0.07,hero,10,8); chestFront.scale.set(1.05,1.25,0.7);
+ const pelvis=sph(0.14,steelDark,0,0.82,0.01,hero,10,8); pelvis.scale.set(1.15,0.85,0.9);
+ cyl(0.15,0.08,leatherMat,0,0.79,0.02,hero,10);
+ box(0.24,0.07,0.04,MAT.gold,0,0.79,0.16,hero);
+ cyl(0.16,0.09,MAT.skin,0,1.38,0,hero,8);
+ sph(0.095,steelMat,-0.26,1.30,0,hero,10,8); sph(0.095,steelMat,0.26,1.30,0,hero,10,8);
+ cone(0.05,0.13,steelDark,-0.29,1.42,0,hero,5); cone(0.05,0.13,steelDark,0.29,1.42,0,hero,5);
+ // head + helmet
+ sph(0.16,MAT.skin,0,1.56,0,hero,12,10);
+ const dome=new THREE.Mesh(new THREE.SphereGeometry(0.185,12,10,0,Math.PI*2,0,Math.PI*0.6),steelMat); dome.position.set(0,1.60,0); dome.castShadow=true; hero.add(dome);
+ const brim=new THREE.Mesh(new THREE.CylinderGeometry(0.20,0.21,0.05,12),steelDark); brim.position.set(0,1.64,0); brim.castShadow=true; hero.add(brim);
+ const brimRing=tor(0.195,0.022,steelDark,0,1.64,0,hero); brimRing.rotation.x=Math.PI/2;
+ box(0.28,0.07,0.03,new THREE.MeshStandardMaterial({color:0x22262e,roughness:0.6,metalness:0.5}),0,1.58,0.165,hero);
+ sph(0.028,new THREE.MeshBasicMaterial({color:0x111111}),-0.07,1.60,0.165,hero,6,6); sph(0.028,new THREE.MeshBasicMaterial({color:0x111111}),0.07,1.60,0.165,hero,6,6);
+ box(0.06,0.10,0.02,MAT.gold,0,1.58,0.18,hero);
+ cone(0.025,0.09,MAT.gold,0,1.82,0,hero,4);
+ // cape (behind, -Z)
+ const cape=new THREE.Group(); cape.position.set(0,1.36,-0.17); cape.rotation.x=0.10; hero.add(cape); parts.cape=cape;
+ const capeGeo=new THREE.PlaneGeometry(0.46,0.75,4,6);
+ { const pos=capeGeo.attributes.position; for(let i=0;i<pos.count;i++){ const x=pos.getX(i), y=pos.getY(i); const t=(0.375-y)/0.75; pos.setX(i, x*(1+t*0.35)); pos.setZ(i, -0.09*Math.sin(Math.PI*Math.min(1,Math.max(0,t)))*1.0 - 0.04*t*t); } capeGeo.computeVertexNormals(); }
+ const capePanel=new THREE.Mesh(capeGeo,capeMat); capePanel.position.set(0,-0.375,0); capePanel.castShadow=true; cape.add(capePanel);
+ const capeShoulder=box(0.52,0.10,0.10,capeMat,0,0.02,-0.02,cape);
+ // arms: left animated group at shoulder, right static mesh group
+ const armL=new THREE.Group(); armL.position.set(-0.30,1.30,0); hero.add(armL); parts.armL=armL;
+ cyl(0.055,0.26,steelMat,0,-0.13,0,armL,8);
+ sph(0.05,steelDark,0,-0.28,0,armL,7,6);
+ cyl(0.048,0.24,steelMat,0,-0.42,0,armL,8);
+ sph(0.065,MAT.iron,0,-0.58,0,armL,8,6);
+ const armR=new THREE.Group(); armR.position.set(0.30,1.30,0.02); hero.add(armR); parts.armR=armR;
+ cyl(0.055,0.26,steelMat,0,-0.13,0,armR,8);
+ sph(0.05,steelDark,0,-0.28,0,armR,7,6);
+ cyl(0.048,0.24,MAT.skin,0,-0.42,0,armR,8);
+ sph(0.065,MAT.iron,0,-0.58,0,armR,7,6);
+ // legs: groups at hips
+ const legL=new THREE.Group(); legL.position.set(-0.16,0.70,0); hero.add(legL); parts.legL=legL;
+ cyl(0.065,0.28,steelDark,0,-0.14,0,legL,8);
+ sph(0.055,MAT.iron,0,-0.30,0.01,legL,8,6);
+ cyl(0.05,0.26,leatherMat,0,-0.46,0,legL,8);
+ cyl(0.065,0.09,leatherMat,0,-0.62,0.02,legL,8);
+ const toeL=sph(0.06,leatherMat,0,-0.67,0.09,legL,8,6); toeL.scale.set(1,0.65,1.4);
+ const legR=new THREE.Group(); legR.position.set(0.16,0.70,0); hero.add(legR); parts.legR=legR;
+ cyl(0.065,0.28,steelDark,0,-0.14,0,legR,8);
+ sph(0.055,MAT.iron,0,-0.30,0.01,legR,8,6);
+ cyl(0.05,0.26,leatherMat,0,-0.46,0,legR,8);
+ cyl(0.065,0.09,leatherMat,0,-0.62,0.02,legR,8);
+ const toeR=sph(0.06,leatherMat,0,-0.67,0.09,legR,8,6); toeR.scale.set(1,0.65,1.4);
  const torchG=new THREE.Group(); torchG.position.set(0.34,0.75,0.2); hero.add(torchG); parts.torchG=torchG;
  cyl(0.05,0.55,MAT.wood,0,0.2,0,torchG);
  cyl(0.09,0.12,MAT.iron,0,0.48,0,torchG);
@@ -716,9 +777,8 @@ function buildHero(){
  box(0.28,0.07,0.12,MAT.gold,0,0.05,0,swordMesh);
  cyl(0.04,0.14,MAT.woodDark,0,-0.06,0,swordMesh);
  sph(0.06,MAT.gold,0,-0.15,0,swordMesh,8,6);
- const l=box(0.15,0.45,0.15,MAT.cloak,-0.18,0.45,0,hero); parts.legL=l; const r=box(0.15,0.45,0.15,MAT.cloak,0.18,0.45,0,hero); parts.legR=r;
- box(0.18,0.1,0.26,MAT.woodDark,-0.18,0.05,0.04,hero); box(0.18,0.1,0.26,MAT.woodDark,0.18,0.05,0.04,hero);
  heroParts=parts; hero.userData={gx:1,gz:1,vel:new THREE.Vector3(),walkPhase:0,attackT:0,combo:0,dodgeT:0,invuln:0,swingDir:1,lastDir:new THREE.Vector3(1,0,0)};
+ hero.userData.cape=parts.cape;
 }
 function showMsg(t,ms=1800){ const el=document.getElementById('msg'); el.textContent=t; el.style.opacity=1; setTimeout(()=>el.style.opacity=0,ms); }
 function updateHUD(){ document.getElementById('hearts').textContent='♥'.repeat(Math.max(0,hp))+'♡'.repeat(Math.max(0,maxHP-hp)); document.getElementById('gold').textContent=gold; document.getElementById('slain').textContent=slain; document.getElementById('pot').textContent='POTION x'+potions; }
@@ -866,6 +926,7 @@ function moveHero(dx,dz,dt){
  heroParts.torchG.rotation.x=Math.sin(u.walkPhase*0.5)*0.08;
  heroParts.sword.rotation.x = u.attackT>0 ? -2.2 + (0.32-u.attackT)/0.32*3.2 : 0.3+Math.sin(time*1.5)*0.05;
  heroParts.sword.rotation.z = u.attackT>0 ? u.swingDir*1.2 : 0;
+ if (heroParts.cape) heroParts.cape.rotation.x = 0.10 + Math.sin(time*2.2)*0.05 + Math.abs(Math.sin(u.walkPhase))*0.10;
  hero.visible = u.invuln>0 ? (Math.floor(time*14)%2===0) : true;
 }
 
