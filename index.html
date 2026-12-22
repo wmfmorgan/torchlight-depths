@@ -358,9 +358,11 @@ function buildLevel(d){
    }
  }
  // Floor slabs instanced: tops at ~y=0.0 with +/-0.015 jitter, grout shows only in gaps
+ let slabIMRef=null;
  if(slabPositions.length){
    const slabGeo=new THREE.BoxGeometry(0.92,0.14,0.92);
    const slabIM=new THREE.InstancedMesh(slabGeo, slabMat, slabPositions.length);
+   slabIMRef=slabIM;
    const dummy=new THREE.Object3D(); const col=new THREE.Color();
    slabPositions.forEach((p,i)=>{ const bright=0.92+Math.random()*0.15; dummy.position.set(p.x,-0.07+(Math.random()-0.5)*0.03,p.z); dummy.rotation.set(0,0,0); dummy.scale.set(1,1,1); dummy.updateMatrix(); slabIM.setMatrixAt(i,dummy.matrix); col.setRGB(bright,bright,bright); slabIM.setColorAt(i,col); });
    slabIM.receiveShadow=true; slabIM.castShadow=false; slabIM.instanceMatrix.needsUpdate=true; if(slabIM.instanceColor) slabIM.instanceColor.needsUpdate=true; levelGroup.add(slabIM);
@@ -417,6 +419,8 @@ function buildLevel(d){
    const np=2+Math.floor(rnd()*2);
    for(let i=0;i<np;i++){ const px=r[0]+1+Math.floor(rnd()*(r[2]-2)), pz=r[1]+1+Math.floor(rnd()*(r[3]-2)); if((px===cx&&pz===cz)||(px===startPos.x&&pz===startPos.z)) continue; if(isProp(px,pz)) continue;
      const propRoll=rnd();
+     const ex=rooms[5][0]+rooms[5][2]-2, ez=rooms[5][1]+2;
+     if((px===ex&&pz===ez)||(px===ex&&pz===ez+1)||(px===ex-1&&pz===ez+1)) continue;
      if(propRoll<0.34){
        box(0.62,0.18,0.62,MAT.stoneDark,W2x(px),0.09,W2z(pz),levelGroup);
        box(0.5,0.12,0.5,MAT.stone,W2x(px),0.22,W2z(pz),levelGroup);
@@ -462,6 +466,16 @@ function buildLevel(d){
  const keyRoom=rooms[5]; keyId={x:keyRoom[0]+2,z:keyRoom[1]+2,got:false};
  const keyMesh=new THREE.Mesh(new THREE.TorusGeometry(0.18,0.06,6,12),MAT.gold); keyMesh.position.set(W2x(keyId.x),0.7,W2z(keyId.z)); levelGroup.add(keyMesh); keyId.mesh=keyMesh; pickups.push({type:'key',x:keyId.x,z:keyId.z,mesh:keyMesh});
  stairsPos={x:keyRoom[0]+keyRoom[2]-2, z:keyRoom[1]+2};
+ // Open stairwell in floor: hide slab instances on exit tile and tile in front (+z, camera side)
+ if(slabIMRef){
+   const dummy=new THREE.Object3D();
+   const targets=[[W2x(stairsPos.x),W2z(stairsPos.z)],[W2x(stairsPos.x),W2z(stairsPos.z+1)],[W2x(stairsPos.x-1),W2z(stairsPos.z+1)]];
+   for(let i=0;i<slabPositions.length;i++){
+     const p=slabPositions[i];
+     for(const t of targets){ if(Math.abs(p.x-t[0])<0.01 && Math.abs(p.z-t[1])<0.01){ dummy.position.set(p.x,-0.07,p.z); dummy.rotation.set(0,0,0); dummy.scale.set(0,0,0); dummy.updateMatrix(); slabIMRef.setMatrixAt(i,dummy.matrix); } }
+   }
+   slabIMRef.instanceMatrix.needsUpdate=true;
+ }
  const doorG=new THREE.Group(); doorG.position.set(W2x(stairsPos.x),0.9,W2z(stairsPos.z)); levelGroup.add(doorG);
  box(1.1,1.8,0.18,MAT.wood,0,0,0,doorG);
  box(1.3,0.14,0.24,MAT.woodDark,0,0.95,0,doorG); box(0.14,2.0,0.24,MAT.woodDark,-0.62,0,0,doorG); box(0.14,2.0,0.24,MAT.woodDark,0.62,0,0,doorG);
@@ -469,34 +483,68 @@ function buildLevel(d){
  tor(0.11,0.03,MAT.gold,0.35,0,0.16,doorG);
  box(0.2,0.2,0.1,MAT.gold,0.35,0,0.14,doorG);
  doors.push({x:stairsPos.x,z:stairsPos.z,locked:true,g:doorG});
- // Chunky stone arch framing the door + visible descending steps on room side (+z toward room centre / camera).
- // Door faces +/-z, so arch is offset slightly to +z (room side) and proud of the door.
- { const ax=W2x(stairsPos.x), az=W2z(stairsPos.z), archZ=az+0.22;
-   // Pillars left/right of door
-   box(0.42,2.1,0.62,MAT.stoneDark,ax-0.82,1.05,archZ,levelGroup);
-   box(0.42,2.1,0.62,MAT.stoneDark,ax+0.82,1.05,archZ,levelGroup);
-   box(0.54,0.26,0.72,MAT.stone,ax-0.82,2.18,archZ,levelGroup);
-   box(0.54,0.26,0.72,MAT.stone,ax+0.82,2.18,archZ,levelGroup);
-   box(0.5,0.34,0.66,MAT.stoneDark,ax-0.82,0.17,archZ,levelGroup);
-   box(0.5,0.34,0.66,MAT.stoneDark,ax+0.82,0.17,archZ,levelGroup);
-   // Voussoir semicircle, radius 0.82, centre y=2.05
-   for(let i=0;i<7;i++){
-     const ang=Math.PI*(1 - i/6); // pi -> 0, left to right over top
-     const vx=ax+Math.cos(ang)*0.82, vy=2.05+Math.sin(ang)*0.82;
-     const m=box(0.44,0.30,0.66,i%2?MAT.stone:MAT.stoneDark,vx,vy,archZ,levelGroup);
+ // Chunky stone arch framing the door + visible descending stairwell toward +z (camera side).
+ { const ax=W2x(stairsPos.x), az=W2z(stairsPos.z), archZ=az+0.18;
+   const pitMat=new THREE.MeshStandardMaterial({color:0x05070c,roughness:1,metalness:0});
+   const treadMat=new THREE.MeshStandardMaterial({color:0xc8c0b0, map:texStone, roughness:0.9, emissive:0x181a22, emissiveIntensity:1});
+   const curbMat=slabMat.clone(); curbMat.color.setHex(0xc4bcae);
+   const pitBottom=-0.88;
+   // Dark recessed pit covering exit tile and tile in front; top at y=-0.05
+   // x from ax-1.45 to ax+0.92 (width 2.37, centre ax-0.265), z from az-0.45 to az+1.95 (width 2.4, centre az+0.75)
+   const pit=box(2.37,0.83,2.4,pitMat,ax-0.265,-0.465,az+0.75,levelGroup); pit.castShadow=false;
+   // Pit side walls kept low (top at y=-0.20, below floor) so they never cover steps or curbs
+   box(0.1,0.35,2.4,pitMat,ax-1.45,-0.375,az+0.75,levelGroup);
+   box(0.1,0.35,2.4,pitMat,ax+0.92,-0.375,az+0.75,levelGroup);
+   box(2.37,0.35,0.1,pitMat,ax-0.265,-0.375,az+1.95,levelGroup);
+   box(2.37,0.35,0.1,pitMat,ax-0.265,-0.375,az-0.45,levelGroup);
+   // 5 solid stone treads descending toward -x (away from camera), top tread nearest door/right.
+   // Each is a solid block to pit bottom: medium stone riser body + light warm-grey tread top.
+   const stairZ=az+0.875;
+   for(let i=0;i<5;i++){
+     const topY=0.0-i*0.14;
+     const xc=ax+0.45-i*0.35;
+     const h=topY-pitBottom;
+     const body=box(0.35,h,1.08,MAT.stoneDark,xc,pitBottom+h/2,stairZ,levelGroup);
+     body.castShadow=false; body.receiveShadow=true;
+     const tread=box(0.37,0.06,1.14,treadMat,xc,topY+0.03,stairZ,levelGroup);
+     tread.castShadow=false; tread.receiveShadow=true;
+     const frontLip=box(0.37,0.09,0.05,MAT.stoneDark,xc,topY-0.05,stairZ+0.56,levelGroup);
+     frontLip.castShadow=false; frontLip.receiveShadow=true;
+   }
+   // Near-black landing beyond lowest step, at pit bottom
+   const landing=box(0.45,0.08,1.1,pitMat,ax-1.15,pitBottom+0.04,stairZ,levelGroup); landing.castShadow=false;
+   // Low light stone side curbs along both long (-z and +z) sides, stepping down with treads
+   for(const czOff of [-0.55,0.55]){
+     for(let i=0;i<5;i++){
+       const topY=0.0-i*0.14;
+       const xc=ax+0.45-i*0.35;
+       if(czOff>0){
+         // Near-side (+z) low lip: top at topY-0.02, never above tread top
+         const lip=box(0.35,0.06,0.12,curbMat,xc,topY-0.05,stairZ+czOff,levelGroup);
+         lip.castShadow=false; lip.receiveShadow=true;
+       } else {
+         const c1=box(0.35,0.26,0.14,curbMat,xc,topY+0.13,stairZ+czOff,levelGroup); c1.castShadow=false; c1.receiveShadow=true;
+         const c2=box(0.37,0.07,0.18,treadMat,xc,topY+0.30,stairZ+czOff,levelGroup); c2.castShadow=false; c2.receiveShadow=true;
+       }
+     }
+   }
+   // Chunky side piers in MAT.stone: plinth, shaft, capital
+   for(const sx of [-0.82,0.82]){
+     box(0.56,0.30,0.72,MAT.stone,ax+sx,0.15,archZ,levelGroup);
+     box(0.44,1.85,0.62,MAT.stone,ax+sx,1.225,archZ,levelGroup);
+     box(0.54,0.16,0.72,MAT.stoneDark,ax+sx,1.02,archZ,levelGroup);
+     box(0.56,0.28,0.74,MAT.stone,ax+sx,2.05,archZ,levelGroup);
+     box(0.62,0.12,0.80,MAT.stone,ax+sx,2.19,archZ,levelGroup);
+   }
+   // Voussoir semicircle: 9 blocks, radius 0.84, centre y=2.05, in XY plane
+   for(let i=0;i<9;i++){
+     const ang=Math.PI*(1-i/8);
+     const vx=ax+Math.cos(ang)*0.84, vy=2.05+Math.sin(ang)*0.84;
+     const m=box(0.40,0.32,0.68,MAT.stone,vx,vy,archZ,levelGroup);
      m.rotation.z=ang-Math.PI/2;
    }
-   box(0.34,0.44,0.72,MAT.stone,ax,2.05+0.82,archZ,levelGroup); // keystone
-   box(0.5,0.18,0.72,MAT.stoneDark,ax,2.02,archZ+0.05,levelGroup); // lintel shadow band behind door top
-   // Dark recessed stairwell opening in front of door (+z)
-   const recess=box(1.3,0.28,1.15,new THREE.MeshStandardMaterial({color:0x05070c,roughness:1,metalness:0}),ax,-0.20,az+0.85,levelGroup); recess.castShadow=false;
-   // 4 visible steps descending from slab top (y~0) into recess, extending onto adjacent room tile
-   for(let i=0;i<4;i++){
-     const topY=0.02-i*0.11;
-     box(1.24,0.16,0.34,i%2?MAT.stone:MAT.stoneDark,ax,topY-0.08,az+0.52+i*0.33,levelGroup);
-     box(1.32,0.05,0.34,MAT.stone,ax,topY+0.01,az+0.52+i*0.33,levelGroup);
-   }
-   box(1.4,0.1,0.4,MAT.stoneDark,ax,-0.38,az+1.95,levelGroup);
+   box(0.36,0.48,0.76,MAT.stone,ax,2.05+0.84,archZ,levelGroup); // keystone
+   box(0.44,0.18,0.78,MAT.stoneDark,ax,2.05+0.84,archZ+0.04,levelGroup); // small trim accent on keystone front
  }
  rooms.forEach((r,ri)=>{
    const attempts=1;
@@ -508,6 +556,7 @@ function buildLevel(d){
      const bx=cand[0], bz=cand[1];
      const cx=r[0]+Math.floor(r[2]/2), cz=r[1]+Math.floor(r[3]/2);
      if(isWall(bx,bz)||isProp(bx,bz)||(bx===cx&&bz===cz)||(bx===startPos.x&&bz===startPos.z)||(bx===keyId.x&&bz===keyId.z)||(bx===stairsPos.x&&bz===stairsPos.z)) continue;
+     if((bx===stairsPos.x&&bz===stairsPos.z+1)||(bx===stairsPos.x-1&&bz===stairsPos.z+1)) continue;
      if(chests.some(c=>c.x===bx&&c.z===bz)) continue;
      if(spikes.some(s=>s.x===bx&&s.z===bz)||blades.some(s=>s.x===bx&&s.z===bz)) continue;
      const withLight=brazierLightCount<2;
