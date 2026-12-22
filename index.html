@@ -186,11 +186,13 @@ const MAT={
  ember:new THREE.MeshBasicMaterial({color:0xff7a1a}),
  emberHot:new THREE.MeshBasicMaterial({color:0xffc24a}),
 };
+const groutMat=new THREE.MeshStandardMaterial({color:0x141b28, map:texFloor, bumpMap:texFloor, bumpScale:0.02, roughness:0.95, metalness:0.02});
+const slabMat=new THREE.MeshStandardMaterial({color:0xffffff, map:texFloor, bumpMap:texFloor, bumpScale:0.03, roughness:0.88, metalness:0.05});
 function box(w,h,d,mat,x,y,z,parent){ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat); m.position.set(x,y,z); m.castShadow=true;m.receiveShadow=true;(parent||scene).add(m); return m; }
 function cyl(r,h,mat,x,y,z,parent,seg=8){ const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,seg),mat); m.position.set(x,y,z); m.castShadow=true;m.receiveShadow=true;(parent||scene).add(m); return m; }
 function sph(r,mat,x,y,z,parent,w=8,h=6){ const m=new THREE.Mesh(new THREE.SphereGeometry(r,w,h),mat); m.position.set(x,y,z); m.castShadow=true;(parent||scene).add(m); return m; }
-function cone(r,h,mat,x,y,z,parent,seg=6){ const m=new THREE.Mesh(new THREE.ConeGeometry(r,h,seg),mat); m.position.set(x,y,z); m.castShadow=true;(parent||scene).add(m); return m; }
-function tor(r,t,mat,x,y,z,parent){ const m=new THREE.Mesh(new THREE.TorusGeometry(r,t,6,12),mat); m.position.set(x,y,z); m.castShadow=true;(parent||scene).add(m); return m; }
+function cone(r,h,mat,x,y,z,parent,seg=6){ const m=new THREE.Mesh(new THREE.ConeGeometry(r,h,seg),mat); m.position.set(x,y,z); m.castShadow=true;m.receiveShadow=true;(parent||scene).add(m); return m; }
+function tor(r,t,mat,x,y,z,parent){ const m=new THREE.Mesh(new THREE.TorusGeometry(r,t,6,12),mat); m.position.set(x,y,z); m.castShadow=true;m.receiveShadow=true;(parent||scene).add(m); return m; }
 
 let depth=1, gold=0, slain=0, maxHP=5, hp=5, potions=1, dmg=1, torchPower=1.7;
 let mode='attract', lastInput=0, aiGoal='explore', aiTarget=null, aiPath=[], aiTimer=0, watchdogT=0, lastProgress=0, seed=12345, lastPosKey='';
@@ -203,6 +205,7 @@ let hero, torchLight, torchFlame, torchFlameGroup, swordMesh, heroParts={};
 let camShake=0, hitPause=0, time=0, gameOverT=0;
 let boss=null, keyId=null, stairsPos=null, startPos={x:0,z:0};
 let brazierLightCount=0;
+let brickIM=null, capIM=null, brickDefs=[], capDefs=[];
 
 function key(x,z){return x+','+z}
 function inBounds(x,z){ return x>=0&&z>=0&&x<gridW&&z<gridH; }
@@ -219,6 +222,7 @@ const THEMES=[
 function clearLevel(){
  scene.children.slice().forEach(c=>{ if(c.userData.level) scene.remove(c); });
  enemies=[];pickups=[];particles=[];flames=[];doors=[];chests=[];spikes=[];blades=[];runes=[];props=[];wallMeshes=[];boss=null; aiPath=[]; aiKey=null;
+ brickIM=null; capIM=null; brickDefs=[]; capDefs=[];
  slashes.forEach(s=>{ if(s.parent) s.parent.remove(s); }); slashes=[];
  embers.forEach(e=>{ if(e.mesh.parent) e.mesh.parent.remove(e.mesh); }); embers=[];
  debris.forEach(d=>{ if(d.mesh.parent) d.mesh.parent.remove(d.mesh); }); debris=[];
@@ -272,12 +276,29 @@ function setHitFlash(e,on){
 }
 function createFlameGroup(scale){
  const g=new THREE.Group(); const s=scale||1;
- const outer=new THREE.Mesh(new THREE.ConeGeometry(0.17*s,0.58*s,7), new THREE.MeshBasicMaterial({color:0xff5a1e,transparent:true,opacity:0.95,depthWrite:false})); outer.position.y=0.30*s; g.add(outer);
- const mid=new THREE.Mesh(new THREE.ConeGeometry(0.115*s,0.44*s,7), new THREE.MeshBasicMaterial({color:0xffc24a,transparent:true,opacity:0.98,depthWrite:false})); mid.position.y=0.24*s; g.add(mid);
- const core=new THREE.Mesh(new THREE.ConeGeometry(0.075*s,0.34*s,7), new THREE.MeshBasicMaterial({color:0xfff4c8,transparent:true,opacity:1.0,depthWrite:false})); core.position.y=0.19*s; g.add(core);
+ const mkTongue=(r,h,color,op,rad,ox,oy,oz,tilt,ph)=>{ const m=new THREE.Mesh(new THREE.ConeGeometry(r*s,h*s,5,1), new THREE.MeshBasicMaterial({color,transparent:true,opacity:op,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide})); m.position.set(ox*s,oy*s,oz*s); m.rotation.set(tilt.x,0,tilt.z); m.userData.baseScale=new THREE.Vector3(1,1,1); m.userData.phase=ph; m.userData.baseY=oy*s; m.userData.baseX=ox*s; m.userData.baseZ=oz*s; g.add(m); return m; };
+ const outer=mkTongue(0.13,0.62,0xff5a14,0.78,0,-0.03,0.32,0.01,{x:0.06,z:0.10},0.0);
+ const mid=mkTongue(0.09,0.52,0xffbb22,0.88,0,0.035,0.28,-0.02,{x:-0.08,z:-0.07},1.3);
+ const mid2=mkTongue(0.085,0.48,0xffbb22,0.85,0,-0.045,0.27,0.03,{x:0.05,z:0.12},2.6);
+ const core=mkTongue(0.055,0.36,0xfff4b8,0.92,0,0.005,0.20,0.0,{x:0.03,z:-0.03},4.1);
+ const tongues=[outer,mid,mid2,core];
+ g.userData.tongues=tongues;
  g.userData.outer=outer; g.userData.mid=mid; g.userData.core=core; g.userData.layers={outer:outer,mid:mid,core:core};
- g.userData.baseY=0.30*s; g.userData.midY=0.24*s; g.userData.coreY=0.19*s;
+ g.userData.baseY=0.32*s; g.userData.midY=0.28*s; g.userData.coreY=0.20*s;
  return g;
+}
+function animateTongues(group,dtT,phaseOff){
+ if(!group||!group.userData.tongues) return;
+ const t=dtT; const off=phaseOff||0;
+ group.userData.tongues.forEach((m,idx)=>{
+   const ph=m.userData.phase+off;
+   const fs=1+Math.sin(t*(11+idx*2.3)+ph)*0.16+Math.sin(t*(23+idx*3.1)+ph*2)*0.07;
+   m.scale.set(1/Math.sqrt(fs), fs, 1/Math.sqrt(fs));
+   m.rotation.z=(m.userData.baseX?0.06+idx*0.04:0)+Math.sin(t*8+ph)*0.12;
+   m.rotation.x=Math.cos(t*7+ph)*0.09;
+   m.position.x=m.userData.baseX+Math.sin(t*9+ph)*0.018;
+   m.position.y=m.userData.baseY*(1+Math.sin(t*13+ph)*0.06);
+ });
 }
 function makeFlame(x,y,z,parent){
  const g=createFlameGroup(1.0); g.position.set(x,y,z); (parent||scene).add(g); g.userData.level=true;
@@ -321,19 +342,60 @@ function buildLevel(d){
  MAT.floor.color.setHex(theme.floor); MAT.stone.color.setHex(theme.wall);
  MAT.stoneDark.color.setHex(theme.wall); MAT.stoneDark.color.multiplyScalar(0.68);
  MAT.floor2.color.setHex(theme.floor); MAT.floor2.color.multiplyScalar(0.82);
- const floorGeo=new THREE.BoxGeometry(1,0.2,1);
+ slabMat.color.setHex(theme.floor);
+ // Grout sub-floor: thin box, top at y=-0.06, clearly below slab tops (~0) and above slab bottoms (~-0.14)
+ const floorGeo=new THREE.BoxGeometry(1,0.12,1);
+ const slabPositions=[];
  for(let z=0;z<gridH;z++) for(let x=0;x<gridW;x++){
    if(grid[z][x]===0){
-     const m=new THREE.Mesh(floorGeo, ((x+z)%2?MAT.floor:MAT.floor2)); m.position.set(x-gridW/2+0.5,-0.1,z-gridH/2+0.5); m.receiveShadow=true; levelGroup.add(m);
+     const m=new THREE.Mesh(floorGeo, groutMat); m.position.set(x-gridW/2+0.5,-0.12,z-gridH/2+0.5); m.receiveShadow=true; levelGroup.add(m);
+     slabPositions.push(m.position.clone());
      if(rnd()<0.04){ const pud=new THREE.Mesh(new THREE.CircleGeometry(0.35,10),MAT.puddle); pud.rotation.x=-Math.PI/2; pud.position.set(m.position.x,0.02,m.position.z); levelGroup.add(pud); }
      if(rnd()<0.03){ box(0.5,0.06,0.4,MAT.bone,m.position.x,0.03,m.position.z,levelGroup).rotation.y=rnd()*3; }
    } else {
      let near=false; [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dz])=>{ if(inBounds(x+dx,z+dz)&&grid[z+dz][x+dx]===0) near=true; });
-     if(near){ const h=(z%2?1.6:2.0); const wm=box(1,h,1,MAT.stoneDark,x-gridW/2+0.5,h/2,z-gridH/2+0.5,levelGroup); wm.userData.isWall=true; wallMeshes.push({mesh:wm,gx:x,gz:z,baseH:h}); if(rnd()<0.15) box(0.7,0.15,0.15,MAT.stone,x-gridW/2+0.5,1.1,z-gridH/2+0.5,levelGroup); }
+     if(near){ const h=(z%2?1.6:2.0); const wm=box(1,h,1,MAT.stoneDark,x-gridW/2+0.5,h/2,z-gridH/2+0.5,levelGroup); wm.userData.isWall=true; const wRec={mesh:wm,gx:x,gz:z,baseH:h}; wallMeshes.push(wRec); if(rnd()<0.15) box(0.7,0.15,0.15,MAT.stone,x-gridW/2+0.5,1.1,z-gridH/2+0.5,levelGroup); }
    }
  }
+ // Floor slabs instanced: tops at ~y=0.0 with +/-0.015 jitter, grout shows only in gaps
+ if(slabPositions.length){
+   const slabGeo=new THREE.BoxGeometry(0.92,0.14,0.92);
+   const slabIM=new THREE.InstancedMesh(slabGeo, slabMat, slabPositions.length);
+   const dummy=new THREE.Object3D(); const col=new THREE.Color();
+   slabPositions.forEach((p,i)=>{ const bright=0.92+Math.random()*0.15; dummy.position.set(p.x,-0.07+(Math.random()-0.5)*0.03,p.z); dummy.rotation.set(0,0,0); dummy.scale.set(1,1,1); dummy.updateMatrix(); slabIM.setMatrixAt(i,dummy.matrix); col.setRGB(bright,bright,bright); slabIM.setColorAt(i,col); });
+   slabIM.receiveShadow=true; slabIM.castShadow=false; slabIM.instanceMatrix.needsUpdate=true; if(slabIM.instanceColor) slabIM.instanceColor.needsUpdate=true; levelGroup.add(slabIM);
+ }
+ brickDefs=[]; capDefs=[];
+ wallMeshes.forEach(w=>{
+   const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+   dirs.forEach(([dx,dz])=>{
+     if(!inBounds(w.gx+dx,w.gz+dz)||grid[w.gz+dz][w.gx+dx]!==0) return;
+     const courses=2+Math.floor(Math.random()*2);
+     for(let c=0;c<courses;c++){
+       const frac=(c+0.5)/3.2;
+       const offset=(c%2?0.21:-0.21);
+       for(let k=-1;k<=1;k++){
+         const along=k*0.42+offset; if(Math.abs(along)>0.48) continue;
+         const shade=1.02+Math.random()*0.28;
+         brickDefs.push({wall:w,dirX:dx,dirZ:dz,along:along,frac:frac,w:0.38+Math.random()*0.09,h:0.28,d:0.06,proud:0.05+Math.random()*0.04,shade:shade});
+       }
+     }
+   });
+   [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dz])=>{ if(inBounds(w.gx+dx,w.gz+dz)&&grid[w.gz+dz][w.gx+dx]===0){ capDefs.push({wall:w,dirX:dx,dirZ:dz,along:0,frac:1.0,w:1.04,h:0.12,d:0.14,proud:0.03,shade:1.02+Math.random()*0.2,step:0}); capDefs.push({wall:w,dirX:dx,dirZ:dz,along:0,frac:1.0,w:0.9,h:0.09,d:0.11,proud:0.05,shade:0.97+Math.random()*0.2,step:1}); } });
+ });
+ if(brickDefs.length){
+   const brickGeo=new THREE.BoxGeometry(1,1,1);
+   brickIM=new THREE.InstancedMesh(brickGeo, MAT.stone, brickDefs.length);
+   brickIM.castShadow=true; brickIM.receiveShadow=true; levelGroup.add(brickIM);
+   const col=new THREE.Color(); brickDefs.forEach((b,i)=>{ col.setScalar(Math.min(1.35,b.shade)); brickIM.setColorAt(i,col); }); if(brickIM.instanceColor) brickIM.instanceColor.needsUpdate=true;
+ }
+ if(capDefs.length){
+   const capGeo=new THREE.BoxGeometry(1,1,1);
+   capIM=new THREE.InstancedMesh(capGeo, MAT.stone, capDefs.length);
+   capIM.castShadow=true; capIM.receiveShadow=true; levelGroup.add(capIM);
+   const col=new THREE.Color(); capDefs.forEach((c,i)=>{ col.setScalar(Math.min(1.35,c.shade)); capIM.setColorAt(i,col); }); if(capIM.instanceColor) capIM.instanceColor.needsUpdate=true;
+ }
  const W2x=v=>v-gridW/2+0.5, W2z=v=>v-gridH/2+0.5;
- // dust motes (Math.random only)
  { const N=90, pos=new Float32Array(N*3), base=[];
    for(let i=0;i<N;i++){ const px=(Math.random()-0.5)*gridW*0.85, py=0.3+Math.random()*2.2, pz=(Math.random()-0.5)*gridH*0.85; pos[i*3]=px; pos[i*3+1]=py; pos[i*3+2]=pz; base.push({x:px,y:py,z:pz,ph:Math.random()*10,sp:0.15+Math.random()*0.25}); }
    const geo=new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos,3));
@@ -407,7 +469,35 @@ function buildLevel(d){
  tor(0.11,0.03,MAT.gold,0.35,0,0.16,doorG);
  box(0.2,0.2,0.1,MAT.gold,0.35,0,0.14,doorG);
  doors.push({x:stairsPos.x,z:stairsPos.z,locked:true,g:doorG});
- // Iron tripod floor braziers — exactly 1 per room, at most 2 lit per level, Math.random placement, no rnd() calls
+ // Chunky stone arch framing the door + visible descending steps on room side (+z toward room centre / camera).
+ // Door faces +/-z, so arch is offset slightly to +z (room side) and proud of the door.
+ { const ax=W2x(stairsPos.x), az=W2z(stairsPos.z), archZ=az+0.22;
+   // Pillars left/right of door
+   box(0.42,2.1,0.62,MAT.stoneDark,ax-0.82,1.05,archZ,levelGroup);
+   box(0.42,2.1,0.62,MAT.stoneDark,ax+0.82,1.05,archZ,levelGroup);
+   box(0.54,0.26,0.72,MAT.stone,ax-0.82,2.18,archZ,levelGroup);
+   box(0.54,0.26,0.72,MAT.stone,ax+0.82,2.18,archZ,levelGroup);
+   box(0.5,0.34,0.66,MAT.stoneDark,ax-0.82,0.17,archZ,levelGroup);
+   box(0.5,0.34,0.66,MAT.stoneDark,ax+0.82,0.17,archZ,levelGroup);
+   // Voussoir semicircle, radius 0.82, centre y=2.05
+   for(let i=0;i<7;i++){
+     const ang=Math.PI*(1 - i/6); // pi -> 0, left to right over top
+     const vx=ax+Math.cos(ang)*0.82, vy=2.05+Math.sin(ang)*0.82;
+     const m=box(0.44,0.30,0.66,i%2?MAT.stone:MAT.stoneDark,vx,vy,archZ,levelGroup);
+     m.rotation.z=ang-Math.PI/2;
+   }
+   box(0.34,0.44,0.72,MAT.stone,ax,2.05+0.82,archZ,levelGroup); // keystone
+   box(0.5,0.18,0.72,MAT.stoneDark,ax,2.02,archZ+0.05,levelGroup); // lintel shadow band behind door top
+   // Dark recessed stairwell opening in front of door (+z)
+   const recess=box(1.3,0.28,1.15,new THREE.MeshStandardMaterial({color:0x05070c,roughness:1,metalness:0}),ax,-0.20,az+0.85,levelGroup); recess.castShadow=false;
+   // 4 visible steps descending from slab top (y~0) into recess, extending onto adjacent room tile
+   for(let i=0;i<4;i++){
+     const topY=0.02-i*0.11;
+     box(1.24,0.16,0.34,i%2?MAT.stone:MAT.stoneDark,ax,topY-0.08,az+0.52+i*0.33,levelGroup);
+     box(1.32,0.05,0.34,MAT.stone,ax,topY+0.01,az+0.52+i*0.33,levelGroup);
+   }
+   box(1.4,0.1,0.4,MAT.stoneDark,ax,-0.38,az+1.95,levelGroup);
+ }
  rooms.forEach((r,ri)=>{
    const attempts=1;
    let placed=0;
@@ -693,6 +783,26 @@ buildHero(); newRun(); updateSndBtn();
 setTimeout(()=>{ const t=document.getElementById('title'); t.style.opacity='0'; t.style.pointerEvents='none'; setTimeout(()=>{ t.style.display='none'; },750); },1800);
 
 const clock=new THREE.Clock();
+const _dummy=new THREE.Object3D();
+function rebuildInstanced(im, defs, isCap){
+ if(!im) return;
+ let idx=0;
+ defs.forEach(d=>{
+   const s=d.wall.mesh.scale.y;
+   const isTop=isCap && d.frac>=1.0;
+   if(!isTop && d.frac> s+0.12) return;
+   if(isTop && s<0.9) return;
+   const h=d.wall.baseH*s;
+   const y=d.frac*h + (isCap ? (d.step?0.10:0.06) : 0);
+   const cx=d.wall.mesh.position.x + d.dirX*(0.5+d.proud) + (d.dirZ? d.along:0);
+   const cz=d.wall.mesh.position.z + d.dirZ*(0.5+d.proud) + (d.dirX? d.along:0);
+   _dummy.position.set(cx,y,cz);
+   _dummy.rotation.set(0, (d.dirX? Math.PI/2:0), 0);
+   _dummy.scale.set(d.w, d.h, d.d);
+   _dummy.updateMatrix(); im.setMatrixAt(idx++, _dummy.matrix);
+ });
+ im.count=idx; im.instanceMatrix.needsUpdate=true;
+}
 function updateWallCutaway(){
  const hg=hero.userData.gx, hz=hero.userData.gz;
  for(const w of wallMeshes){
@@ -703,6 +813,8 @@ function updateWallCutaway(){
    w.mesh.scale.y += (targetScale-w.mesh.scale.y)*0.35;
    w.mesh.position.y = w.baseH * w.mesh.scale.y * 0.5;
  }
+ rebuildInstanced(brickIM, brickDefs, false);
+ rebuildInstanced(capIM, capDefs, true);
 }
 function animate(){
  requestAnimationFrame(animate); const dt=Math.min(0.05,clock.getDelta()); time+=dt;
@@ -788,19 +900,7 @@ function animate(){
  for(let f of flames){
    const fl=1+Math.sin(time*11+f.phase)*0.16+Math.sin(time*23+f.phase*2)*0.08;
    if(f.light) f.light.intensity=f.base*fl;
-   if(f.f) f.f.scale.set(fl,1+Math.sin(time*13+f.phase)*0.22,fl);
-   const L=f.g && f.g.userData && f.g.userData.layers;
-   if(L){
-     const outerS=1+Math.sin(time*11+f.phase)*0.18+Math.sin(time*29+f.phase*1.7)*0.07;
-     const midS=1+Math.sin(time*14+f.phase+1.3)*0.14+Math.sin(time*31+f.phase)*0.06;
-     const coreS=1+Math.sin(time*17+f.phase+2.1)*0.12+Math.sin(time*37+f.phase*2.3)*0.05;
-     L.outer.scale.set(outerS,1+Math.sin(time*13+f.phase)*0.24,outerS);
-     L.mid.scale.set(midS,1+Math.sin(time*15+f.phase+0.8)*0.20,midS);
-     L.core.scale.set(coreS,1+Math.sin(time*18+f.phase+1.6)*0.16,coreS);
-     L.mid.position.x=Math.sin(time*9+f.phase)*0.02; L.core.position.x=Math.sin(time*12+f.phase+1.0)*0.015;
-     L.mid.position.y=(f.g.userData.midY||0.24)*(1+Math.sin(time*14+f.phase)*0.08);
-     L.core.position.y=(f.g.userData.coreY||0.19)*(1+Math.sin(time*17+f.phase+1.0)*0.08);
-   }
+   animateTongues(f.g, time, f.phase);
    f.g.rotation.z=Math.sin(time*8+f.phase)*0.07+Math.sin(time*19+f.phase*2)*0.03;
    f.g.rotation.x=Math.cos(time*7+f.phase)*0.05;
    if(Math.random()<0.03) particles.push({mesh:box(0.04,0.04,0.04,new THREE.MeshBasicMaterial({color:0xffaa33}),f.g.position.x,f.g.position.y+0.6,f.g.position.z),vx:(Math.random()-.5)*0.4,vy:1+Math.random(),vz:(Math.random()-.5)*0.4,life:0.9});
@@ -808,15 +908,8 @@ function animate(){
  if(torchLight){
    const fl=1+Math.sin(time*12)*0.13+Math.sin(time*27)*0.07;
    torchLight.intensity=torchPower*fl;
-   if(torchFlameGroup){
-     const L=torchFlameGroup.userData.layers;
-     L.outer.scale.set(fl,1+Math.sin(time*14)*0.20,fl);
-     L.mid.scale.set(1+Math.sin(time*17+1.3)*0.14,1+Math.sin(time*16)*0.18,1+Math.sin(time*17+1.3)*0.14);
-     L.core.scale.set(1+Math.sin(time*20+2.1)*0.12,1+Math.sin(time*19)*0.14,1+Math.sin(time*20+2.1)*0.12);
-     L.mid.position.x=Math.sin(time*9)*0.02; L.core.position.x=Math.sin(time*12+1.0)*0.015;
-     torchFlameGroup.rotation.z=Math.sin(time*8)*0.08+Math.sin(time*19)*0.03;
-     torchFlameGroup.rotation.x=Math.cos(time*7)*0.05;
-   } else if(torchFlame) torchFlame.scale.set(fl,1+Math.sin(time*14)*0.18,fl);
+   if(torchFlameGroup) animateTongues(torchFlameGroup, time, 0);
+   else if(torchFlame) torchFlame.scale.set(fl,1+Math.sin(time*14)*0.18,fl);
  }
  for(let s of slashes.slice()){ s.t+=dt; const p=Math.min(1,s.t/0.18); s.mat.opacity=0.95*(1-p); const sc=(s.finisher?1.25:1.0)*(1+p*0.35); s.inner.scale.set(sc,sc,sc); s.mesh.rotation.z += dt*6*s.dir; s.grp.position.y=1.0+p*0.15; if(p>=1){ scene.remove(s.grp); slashes=slashes.filter(x=>x!==s); } }
  emberTimer-=dt;
