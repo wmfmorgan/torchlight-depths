@@ -98,8 +98,11 @@ moonLight.castShadow=true; moonLight.shadow.mapSize.set(2048,2048);
 moonLight.shadow.camera.left=-18; moonLight.shadow.camera.right=18; moonLight.shadow.camera.top=18; moonLight.shadow.camera.bottom=-18;
 moonLight.shadow.camera.near=1; moonLight.shadow.camera.far=60; moonLight.shadow.bias=-0.0008;
 moonLight.shadow.camera.updateProjectionMatrix();
-
-function resize(){ const w=innerWidth,h=innerHeight, a=w/h; const s=4.8; camera.left=-s*a;camera.right=s*a;camera.top=s;camera.bottom=-s; camera.updateProjectionMatrix(); renderer.setSize(w,h); const rw=Math.max(320,Math.floor(w*0.85)), rh=Math.max(180,Math.floor(h*0.85)); renderTarget.setSize(rw,rh); postMat.uniforms.uRes.value.set(rw,rh); }
+const reflRT = new THREE.WebGLRenderTarget(Math.max(160, Math.floor(innerWidth*0.5)), Math.max(90, Math.floor(innerHeight*0.5)), { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+const reflCam = camera.clone();
+const reflMatrix = new THREE.Matrix4();
+const reflClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.02);
+function resize(){ const w=innerWidth,h=innerHeight, a=w/h; const s=4.8; camera.left=-s*a;camera.right=s*a;camera.top=s;camera.bottom=-s; camera.updateProjectionMatrix(); renderer.setSize(w,h); const rw=Math.max(320,Math.floor(w*0.85)), rh=Math.max(180,Math.floor(h*0.85)); renderTarget.setSize(rw,rh); postMat.uniforms.uRes.value.set(rw,rh); reflRT.setSize(Math.max(160, Math.floor(w*0.5)), Math.max(90, Math.floor(h*0.5))); }
 addEventListener('resize',resize); resize();
 
 // ============ PROCEDURAL TEXTURES (SLICE 1) ============
@@ -186,6 +189,50 @@ const MAT={
  ember:new THREE.MeshBasicMaterial({color:0xff7a1a}),
  emberHot:new THREE.MeshBasicMaterial({color:0xffc24a}),
 };
+const puddleReflMat = new THREE.ShaderMaterial({
+  uniforms: {
+    uReflTex: { value: reflRT.texture },
+    uReflMatrix: { value: reflMatrix },
+    uTime: { value: 0 }
+  },
+  vertexShader: `
+    uniform mat4 uReflMatrix;
+    varying vec4 vReflPos; varying vec2 vUv;
+    void main(){
+      vUv = uv;
+      vec4 worldPos = modelMatrix * vec4(position, 1.0);
+      vReflPos = uReflMatrix * worldPos;
+      gl_Position = projectionMatrix * viewMatrix * worldPos;
+    }`,
+  fragmentShader: `
+    uniform sampler2D uReflTex; uniform float uTime;
+    varying vec4 vReflPos; varying vec2 vUv;
+    void main(){
+      vec2 p = vUv - 0.5;
+      float ang = atan(p.y, p.x);
+      float lobe = 0.40 + 0.045*sin(ang*3.0 + 1.3) + 0.03*sin(ang*5.0 - 0.7) + 0.02*sin(ang*7.0 + 2.1);
+      float d = length(p);
+      float mask = 1.0 - smoothstep(lobe - 0.10, lobe, d);
+      if (mask <= 0.01) discard;
+      vec2 ruv = (vReflPos.xy / vReflPos.w) * 0.5 + 0.5;
+      vec2 ripple = vec2(sin(vUv.y*18.0 + uTime*2.4)*0.004, cos(vUv.x*16.0 - uTime*1.9)*0.003);
+      vec3 reflCol = texture2D(uReflTex, clamp(ruv + ripple, 0.002, 0.998)).rgb;
+      float reflLum = max(reflCol.r, max(reflCol.g, reflCol.b));
+      float hasRefl = smoothstep(0.025, 0.14, reflLum);
+      vec3 wetBase = vec3(0.07, 0.12, 0.19);
+      vec3 reflBoost = reflCol * 1.35 + vec3(0.03, 0.05, 0.08);
+      vec3 col = mix(wetBase, reflBoost, hasRefl);
+      float shimmer = pow(max(0.0, sin(vUv.x*40.0 + vUv.y*25.0 + uTime*1.5)), 12.0) * 0.08;
+      col += vec3(0.6, 0.75, 0.95) * shimmer;
+      float edge = smoothstep(lobe - 0.10, lobe - 0.03, d);
+      col = mix(col, col * 0.55, edge * 0.5);
+      float alpha = mix(0.30, 0.85, hasRefl) * mask;
+      gl_FragColor = vec4(col, alpha);
+    }`,
+  transparent: true,
+  depthWrite: false
+});
+let puddleMeshes = []; let groutMeshes = []; let floorSlabMesh = null;
 const groutMat=new THREE.MeshStandardMaterial({color:0x141b28, map:texFloor, bumpMap:texFloor, bumpScale:0.02, roughness:0.95, metalness:0.02});
 const slabMat=new THREE.MeshStandardMaterial({color:0xffffff, map:texFloor, bumpMap:texFloor, bumpScale:0.03, roughness:0.88, metalness:0.05});
 function box(w,h,d,mat,x,y,z,parent){ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat); m.position.set(x,y,z); m.castShadow=true;m.receiveShadow=true;(parent||scene).add(m); return m; }
@@ -328,6 +375,7 @@ function createBrazier(gx,gz,parent,withLight){
 }
 function buildLevel(d){
  clearLevel();
+ puddleMeshes = []; groutMeshes = []; floorSlabMesh = null;
  brazierLightCount=0;
  const theme=THEMES[(d-1)%THEMES.length];
  gridW=26; gridH=22; grid=[];
@@ -343,21 +391,25 @@ function buildLevel(d){
  MAT.stoneDark.color.setHex(theme.wall); MAT.stoneDark.color.multiplyScalar(0.68);
  MAT.floor2.color.setHex(theme.floor); MAT.floor2.color.multiplyScalar(0.82);
  slabMat.color.setHex(theme.floor);
- // Grout sub-floor: thin box, top at y=-0.06, clearly below slab tops (~0) and above slab bottoms (~-0.14)
  const floorGeo=new THREE.BoxGeometry(1,0.12,1);
  const slabPositions=[];
  for(let z=0;z<gridH;z++) for(let x=0;x<gridW;x++){
    if(grid[z][x]===0){
-     const m=new THREE.Mesh(floorGeo, groutMat); m.position.set(x-gridW/2+0.5,-0.12,z-gridH/2+0.5); m.receiveShadow=true; levelGroup.add(m);
+     const m=new THREE.Mesh(floorGeo, groutMat); m.position.set(x-gridW/2+0.5,-0.12,z-gridH/2+0.5); m.receiveShadow=true; levelGroup.add(m); groutMeshes.push(m);
      slabPositions.push(m.position.clone());
-     if(rnd()<0.04){ const pud=new THREE.Mesh(new THREE.CircleGeometry(0.35,10),MAT.puddle); pud.rotation.x=-Math.PI/2; pud.position.set(m.position.x,0.02,m.position.z); levelGroup.add(pud); }
+     if(rnd()<0.04){
+       const pr = 0.65 + Math.random()*0.4;
+       const pud = new THREE.Mesh(new THREE.CircleGeometry(pr, 28), puddleReflMat);
+       pud.rotation.x = -Math.PI/2; pud.rotation.z = Math.random()*Math.PI*2;
+       pud.position.set(m.position.x, 0.022, m.position.z);
+       pud.renderOrder = 2; puddleMeshes.push(pud); levelGroup.add(pud);
+     }
      if(rnd()<0.03){ box(0.5,0.06,0.4,MAT.bone,m.position.x,0.03,m.position.z,levelGroup).rotation.y=rnd()*3; }
    } else {
      let near=false; [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dz])=>{ if(inBounds(x+dx,z+dz)&&grid[z+dz][x+dx]===0) near=true; });
      if(near){ const h=(z%2?1.6:2.0); const wm=box(1,h,1,MAT.stoneDark,x-gridW/2+0.5,h/2,z-gridH/2+0.5,levelGroup); wm.userData.isWall=true; const wRec={mesh:wm,gx:x,gz:z,baseH:h}; wallMeshes.push(wRec); if(rnd()<0.15) box(0.7,0.15,0.15,MAT.stone,x-gridW/2+0.5,1.1,z-gridH/2+0.5,levelGroup); }
    }
  }
- // Floor slabs instanced: tops at ~y=0.0 with +/-0.015 jitter, grout shows only in gaps
  let slabIMRef=null;
  if(slabPositions.length){
    const slabGeo=new THREE.BoxGeometry(0.92,0.14,0.92);
@@ -366,6 +418,7 @@ function buildLevel(d){
    const dummy=new THREE.Object3D(); const col=new THREE.Color();
    slabPositions.forEach((p,i)=>{ const bright=0.92+Math.random()*0.15; dummy.position.set(p.x,-0.07+(Math.random()-0.5)*0.03,p.z); dummy.rotation.set(0,0,0); dummy.scale.set(1,1,1); dummy.updateMatrix(); slabIM.setMatrixAt(i,dummy.matrix); col.setRGB(bright,bright,bright); slabIM.setColorAt(i,col); });
    slabIM.receiveShadow=true; slabIM.castShadow=false; slabIM.instanceMatrix.needsUpdate=true; if(slabIM.instanceColor) slabIM.instanceColor.needsUpdate=true; levelGroup.add(slabIM);
+   floorSlabMesh = slabIM;
  }
  brickDefs=[]; capDefs=[];
  wallMeshes.forEach(w=>{
@@ -466,7 +519,6 @@ function buildLevel(d){
  const keyRoom=rooms[5]; keyId={x:keyRoom[0]+2,z:keyRoom[1]+2,got:false};
  const keyMesh=new THREE.Mesh(new THREE.TorusGeometry(0.18,0.06,6,12),MAT.gold); keyMesh.position.set(W2x(keyId.x),0.7,W2z(keyId.z)); levelGroup.add(keyMesh); keyId.mesh=keyMesh; pickups.push({type:'key',x:keyId.x,z:keyId.z,mesh:keyMesh});
  stairsPos={x:keyRoom[0]+keyRoom[2]-2, z:keyRoom[1]+2};
- // Open stairwell in floor: hide slab instances on exit tile and tile in front (+z, camera side)
  if(slabIMRef){
    const dummy=new THREE.Object3D();
    const targets=[[W2x(stairsPos.x),W2z(stairsPos.z)],[W2x(stairsPos.x),W2z(stairsPos.z+1)],[W2x(stairsPos.x-1),W2z(stairsPos.z+1)]];
@@ -483,22 +535,16 @@ function buildLevel(d){
  tor(0.11,0.03,MAT.gold,0.35,0,0.16,doorG);
  box(0.2,0.2,0.1,MAT.gold,0.35,0,0.14,doorG);
  doors.push({x:stairsPos.x,z:stairsPos.z,locked:true,g:doorG});
- // Chunky stone arch framing the door + visible descending stairwell toward +z (camera side).
  { const ax=W2x(stairsPos.x), az=W2z(stairsPos.z), archZ=az+0.18;
    const pitMat=new THREE.MeshStandardMaterial({color:0x05070c,roughness:1,metalness:0});
    const treadMat=new THREE.MeshStandardMaterial({color:0xc8c0b0, map:texStone, roughness:0.9, emissive:0x181a22, emissiveIntensity:1});
    const curbMat=slabMat.clone(); curbMat.color.setHex(0xc4bcae);
    const pitBottom=-0.88;
-   // Dark recessed pit covering exit tile and tile in front; top at y=-0.05
-   // x from ax-1.45 to ax+0.92 (width 2.37, centre ax-0.265), z from az-0.45 to az+1.95 (width 2.4, centre az+0.75)
    const pit=box(2.37,0.83,2.4,pitMat,ax-0.265,-0.465,az+0.75,levelGroup); pit.castShadow=false;
-   // Pit side walls kept low (top at y=-0.20, below floor) so they never cover steps or curbs
    box(0.1,0.35,2.4,pitMat,ax-1.45,-0.375,az+0.75,levelGroup);
    box(0.1,0.35,2.4,pitMat,ax+0.92,-0.375,az+0.75,levelGroup);
    box(2.37,0.35,0.1,pitMat,ax-0.265,-0.375,az+1.95,levelGroup);
    box(2.37,0.35,0.1,pitMat,ax-0.265,-0.375,az-0.45,levelGroup);
-   // 5 solid stone treads descending toward -x (away from camera), top tread nearest door/right.
-   // Each is a solid block to pit bottom: medium stone riser body + light warm-grey tread top.
    const stairZ=az+0.875;
    for(let i=0;i<5;i++){
      const topY=0.0-i*0.14;
@@ -511,15 +557,12 @@ function buildLevel(d){
      const frontLip=box(0.37,0.09,0.05,MAT.stoneDark,xc,topY-0.05,stairZ+0.56,levelGroup);
      frontLip.castShadow=false; frontLip.receiveShadow=true;
    }
-   // Near-black landing beyond lowest step, at pit bottom
    const landing=box(0.45,0.08,1.1,pitMat,ax-1.15,pitBottom+0.04,stairZ,levelGroup); landing.castShadow=false;
-   // Low light stone side curbs along both long (-z and +z) sides, stepping down with treads
    for(const czOff of [-0.55,0.55]){
      for(let i=0;i<5;i++){
        const topY=0.0-i*0.14;
        const xc=ax+0.45-i*0.35;
        if(czOff>0){
-         // Near-side (+z) low lip: top at topY-0.02, never above tread top
          const lip=box(0.35,0.06,0.12,curbMat,xc,topY-0.05,stairZ+czOff,levelGroup);
          lip.castShadow=false; lip.receiveShadow=true;
        } else {
@@ -528,7 +571,6 @@ function buildLevel(d){
        }
      }
    }
-   // Chunky side piers in MAT.stone: plinth, shaft, capital
    for(const sx of [-0.82,0.82]){
      box(0.56,0.30,0.72,MAT.stone,ax+sx,0.15,archZ,levelGroup);
      box(0.44,1.85,0.62,MAT.stone,ax+sx,1.225,archZ,levelGroup);
@@ -536,15 +578,14 @@ function buildLevel(d){
      box(0.56,0.28,0.74,MAT.stone,ax+sx,2.05,archZ,levelGroup);
      box(0.62,0.12,0.80,MAT.stone,ax+sx,2.19,archZ,levelGroup);
    }
-   // Voussoir semicircle: 9 blocks, radius 0.84, centre y=2.05, in XY plane
    for(let i=0;i<9;i++){
      const ang=Math.PI*(1-i/8);
      const vx=ax+Math.cos(ang)*0.84, vy=2.05+Math.sin(ang)*0.84;
      const m=box(0.40,0.32,0.68,MAT.stone,vx,vy,archZ,levelGroup);
      m.rotation.z=ang-Math.PI/2;
    }
-   box(0.36,0.48,0.76,MAT.stone,ax,2.05+0.84,archZ,levelGroup); // keystone
-   box(0.44,0.18,0.78,MAT.stoneDark,ax,2.05+0.84,archZ+0.04,levelGroup); // small trim accent on keystone front
+   box(0.36,0.48,0.76,MAT.stone,ax,2.05+0.84,archZ,levelGroup);
+   box(0.44,0.18,0.78,MAT.stoneDark,ax,2.05+0.84,archZ+0.04,levelGroup);
  }
  rooms.forEach((r,ri)=>{
    const attempts=1;
@@ -974,6 +1015,30 @@ function animate(){
  camera.position.lerp(new THREE.Vector3(target.x+24,target.y+26,target.z+24),0.1);
  if(camShake>0){ camShake-=dt*1.8; camera.position.x+=(Math.random()-.5)*camShake; camera.position.y+=(Math.random()-.5)*camShake; }
  camera.lookAt(target);
+ // --- planar reflection pass for puddles ---
+ reflCam.left = camera.left; reflCam.right = camera.right; reflCam.top = camera.top; reflCam.bottom = camera.bottom;
+ reflCam.near = camera.near; reflCam.far = camera.far; reflCam.zoom = camera.zoom;
+ reflCam.updateProjectionMatrix();
+ reflCam.position.set(camera.position.x, -camera.position.y, camera.position.z);
+ reflCam.up.set(0, 1, 0);
+ reflCam.lookAt(target.x, 0, target.z);
+ reflCam.updateMatrixWorld(true);
+ reflCam.matrixWorldInverse.copy(reflCam.matrixWorld).invert();
+ reflMatrix.multiplyMatrices(reflCam.projectionMatrix, reflCam.matrixWorldInverse);
+ puddleReflMat.uniforms.uTime.value = time;
+ const hiddenForRefl = [];
+ for (const pm of puddleMeshes) { if (pm.visible) { pm.visible = false; hiddenForRefl.push(pm); } }
+ for (const gm of groutMeshes) { if (gm.visible) { gm.visible = false; hiddenForRefl.push(gm); } }
+ if (floorSlabMesh && floorSlabMesh.visible) { floorSlabMesh.visible = false; hiddenForRefl.push(floorSlabMesh); }
+ renderer.clippingPlanes = [reflClipPlane];
+ const prevRT = renderer.getRenderTarget();
+ renderer.setRenderTarget(reflRT);
+ renderer.clear();
+ renderer.render(scene, reflCam);
+ renderer.clippingPlanes = [];
+ for (const o of hiddenForRefl) o.visible = true;
+ renderer.setRenderTarget(prevRT);
+ // --- end reflection pass ---
  renderer.setRenderTarget(renderTarget); renderer.render(scene,camera);
  renderer.setRenderTarget(null); postMat.uniforms.uTime.value=time; renderer.render(postScene,postCam);
 }
