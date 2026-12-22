@@ -37,7 +37,6 @@ function updateSndBtn(){ const b=document.getElementById('snd'); if(!AC){ b.text
 function initAudio(){ if(AC){ if(!muted && AC.state==='suspended') AC.resume().catch(()=>{}); return; } try{ AC=new (window.AudioContext||window.webkitAudioContext)(); masterGain=AC.createGain(); masterGain.gain.value=0; masterGain.connect(AC.destination); audioOn=true; let o=AC.createOscillator(),g=AC.createGain(); o.type='sawtooth';o.frequency.value=42; g.gain.value=.015; let f=AC.createBiquadFilter(); f.type='lowpass'; f.frequency.value=180; o.connect(f);f.connect(g);g.connect(masterGain); o.start(); droneNode=o; setInterval(()=>{ if(!AC||muted||!audioOn) return; if(AC.state!=='running') return; blip(1800+Math.random()*1200,.03,'square',.008); },130);}catch(e){} }
 function applyMute(){
   if(masterGain && AC){
-    // Immediate, synchronous silence/restore (not only suspend)
     masterGain.gain.cancelScheduledValues(AC.currentTime);
     masterGain.gain.setValueAtTime(muted?0:1, AC.currentTime);
     masterGain.gain.value = muted?0:1;
@@ -92,7 +91,6 @@ void main(){
 }`});
 postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),postMat));
 
-// Dark gritty lighting: low ambient, modest warm torches
 const hemi=new THREE.HemisphereLight(0x5a6f94,0x1a140f,0.32); scene.add(hemi);
 const ambient=new THREE.AmbientLight(0x3d4a66,0.22); scene.add(ambient);
 const moonLight=new THREE.DirectionalLight(0x7a96c0,0.22); moonLight.position.set(-10,20,-5); scene.add(moonLight);
@@ -124,7 +122,8 @@ function cyl(r,h,mat,x,y,z,parent,seg=8){ const m=new THREE.Mesh(new THREE.Cylin
 
 let depth=1, gold=0, slain=0, maxHP=5, hp=5, potions=1, dmg=1, torchPower=1.7;
 let mode='attract', lastInput=0, aiGoal='explore', aiTarget=null, aiPath=[], aiTimer=0, watchdogT=0, lastProgress=0, seed=12345, lastPosKey='';
-let aiKey=null; // signature of current planned target to avoid replanning every tick
+let aiKey=null;
+let wdSnapPos=null, wdSnapTime=0, wdSnapSlain=0, wdSnapGold=0, wdSnapHp=5;
 function rnd(){ seed=(seed*1664525+1013904223)>>>0; return seed/4294967296; }
 let gridW=0,gridH=0, grid=[], walls=new Set(), wallMeshes=[], props=[], enemies=[], pickups=[], particles=[], flames=[], doors=[], chests=[], spikes=[], blades=[], runes=[];
 let hero, torchLight, torchFlame, swordMesh, heroParts={};
@@ -198,7 +197,6 @@ function buildLevel(d){
    if(rnd()<0.6){ spikes.push({x:cx,z:cz,t:Math.random()*3}); for(let i=0;i<4;i++) box(0.12,0.35,0.12,MAT.iron,W2x(cx-0.3+i*0.2),0.17,W2z(cz),levelGroup); }
    if(rnd()<0.35) blades.push({x:cx,z:cz,a:0});
  });
- // Ensure start tile walkable
  props=props.filter(p=>!(p.x===startPos.x&&p.z===startPos.z));
  const keyRoom=rooms[5]; keyId={x:keyRoom[0]+2,z:keyRoom[1]+2,got:false};
  const keyMesh=new THREE.Mesh(new THREE.TorusGeometry(0.18,0.06,6,12),MAT.gold); keyMesh.position.set(W2x(keyId.x),0.7,W2z(keyId.z)); levelGroup.add(keyMesh); keyId.mesh=keyMesh; pickups.push({type:'key',x:keyId.x,z:keyId.z,mesh:keyMesh});
@@ -212,7 +210,9 @@ function buildLevel(d){
    spawnEnemy(rx,rz, d%3===0 && i===count-1 ? 'boss' : (rnd()<0.35?'skeleton':rnd()<0.5?'rat':'slime'));
  }
  hero.position.set(W2x(startPos.x),0,W2z(startPos.z)); hero.userData.gx=startPos.x; hero.userData.gz=startPos.z;
- hp=maxHP; aiPath=[]; aiKey=null; lastProgress=time; lastPosKey=startPos.x+','+startPos.z;
+ hero.userData.attackT=0; hero.userData.dodgeT=0; hero.userData.invuln=0;
+ hp=maxHP; aiPath=[]; aiKey=null; aiTimer=0; lastProgress=time; lastPosKey=startPos.x+','+startPos.z;
+ wdSnapPos={x:hero.position.x,z:hero.position.z}; wdSnapTime=time; wdSnapSlain=slain; wdSnapGold=gold; wdSnapHp=hp;
  showMsg(theme.name+'  •  DEPTH '+d,2200);
  document.getElementById('depth').textContent=d;
 }
@@ -282,10 +282,13 @@ function nearestEnemy(){ let best=null,bd=1e9; for(let e of enemies){ if(e.hp<=0
 function heroAttack(){
  const u=hero.userData; if(u.attackT>0||u.dodgeT>0||gameOverT>0) return; u.attackT=0.32; u.combo=(u.combo+1)%3; u.swingDir*= (u.combo===1?-1:1); sSwing();
  const hx=hero.position.x, hz=hero.position.z;
- for(let e of enemies.slice()){ if(e.hp<=0)continue; const d=Math.hypot(e.g.position.x-hx,e.g.position.z-hz); if(d<1.7*e.scale+0.3){
-   if(e.type==='skeleton'&&e.block&&e.windup<=0&&Math.abs(Math.atan2(hz-e.g.position.z,hx-e.g.position.x)-e.g.rotation.y)<1.2){ burst(e.g.position.x,1.2,e.g.position.z,0xffcc33,4); continue; }
+ for(let e of enemies.slice()){ if(e.hp<=0)continue;
+   // Overlapping / same-tile enemies MUST be hit: generous radius, no facing requirement
+   const d=Math.hypot(e.g.position.x-hx,e.g.position.z-hz);
+   if(d<Math.max(1.9,1.7*e.scale+0.6)){
+   if(e.type==='skeleton'&&e.block&&e.windup<=0&&d>0.9&&Math.abs(Math.atan2(hz-e.g.position.z,hx-e.g.position.x)-e.g.rotation.y)<1.2){ burst(e.g.position.x,1.2,e.g.position.z,0xffcc33,4); continue; }
    e.hp-=dmg; e.hitT=0.18; hitPause=0.06; camShake=Math.min(0.35,camShake+0.22); sHit();
-   const dir=new THREE.Vector3().subVectors(e.g.position,hero.position).setY(0).normalize(); e.g.position.addScaledVector(dir,0.4*e.scale);
+   if(d>0.05){ const dir=new THREE.Vector3().subVectors(e.g.position,hero.position).setY(0).normalize(); e.g.position.addScaledVector(dir,0.4*e.scale); }
    const ngx=Math.round(e.g.position.x+gridW/2-0.5), ngz=Math.round(e.g.position.z+gridH/2-0.5); if(!isWall(ngx,ngz)){e.gx=ngx;e.gz=ngz;}
    burst(e.g.position.x,1,e.g.position.z, e.type==='slime'?0x4ec65a:0xd8cdb0,10);
    if(e.hp<=0) killEnemy(e); else if(e.type==='slime'&&rnd()<0.6){ const c=spawnEnemy(e.gx,e.gz,'slime'); c.hp=1; c.maxHp=1; c.g.scale.setScalar(0.6); c.scale=0.6; }
@@ -297,16 +300,34 @@ function hurtHero(dmgE,srcX,srcZ){ const u=hero.userData; if(u.invuln>0||u.dodge
 function drinkPotion(){ if(potions<=0||hp>=maxHP) return; potions--; hp=Math.min(maxHP,hp+2); showMsg('POTION DRUNK +2 ♥',1200); blip(500,.2,'sine',.12,300); updateHUD(); }
 function dodge(){ const u=hero.userData; if(u.dodgeT>0||u.attackT>0) return; u.dodgeT=0.38; const dir=u.lastDir||new THREE.Vector3(1,0,0); u.dodgeVel=dir.clone().multiplyScalar(9); blip(400,.12,'sine',.07,200); }
 
-// AI: persistent path. Only (re)plan when path empty / stale / arrival / watchdog.
+// Proximity pickup / door / stairs — independent of aiDecide, every frame
+function proximityInteract(){
+ if(!hero||gameOverT>0||!inBounds(hero.userData.gx,hero.userData.gz)) return;
+ const hx=hero.position.x, hz=hero.position.z;
+ if(keyId && !keyId.got){
+   const kx=keyId.x-gridW/2+0.5, kz=keyId.z-gridH/2+0.5;
+   if(Math.hypot(hx-kx,hz-kz)<1.35 || Math.hypot(hero.userData.gx-keyId.x,hero.userData.gz-keyId.z)<1.6){
+     keyId.got=true; if(keyId.mesh) scene.remove(keyId.mesh); pickups=pickups.filter(p=>p.type!=='key');
+     showMsg('🔑 KEY FOUND!',2000); blip(900,.2,'sine',.12,400); lastProgress=time; aiPath=[]; aiKey=null; aiTimer=0;
+     return;
+   }
+ }
+ const d=doors[0]; if(!d) return;
+ const dx=d.x-gridW/2+0.5, dz=d.z-gridH/2+0.5;
+ const dist=Math.hypot(hx-dx,hz-dz), gd=Math.hypot(hero.userData.gx-d.x,hero.userData.gz-d.z);
+ if(d.locked && keyId && keyId.got && (dist<1.5||gd<1.8)){ unlockDoor(); aiPath=[]; aiKey=null; return; }
+ if(!d.locked && (dist<1.2||gd<1.4)){ descend(); return; }
+ for(const ch of chests){ if(!ch.opened && Math.hypot(hero.userData.gx-ch.x,hero.userData.gz-ch.z)<1.6){ openChest(ch); aiPath=[]; aiKey=null; } }
+}
+
 function aiDecide(force){
  const u=hero.userData;
  if(hp<=2&&potions>0) drinkPotion();
  if(u.attackT>0||u.dodgeT>0) return;
- // Combat by world distance
+ // Combat by world distance — includes overlapping enemies
  let nearEn=null;
- for(const e of enemies){ if(e.hp>0 && Math.hypot(e.g.position.x-hero.position.x, e.g.position.z-hero.position.z) < 1.7*e.scale+0.4){ nearEn=e; break; } }
+ for(const e of enemies){ if(e.hp>0 && Math.hypot(e.g.position.x-hero.position.x, e.g.position.z-hero.position.z) < Math.max(1.9,1.7*e.scale+0.6)){ nearEn=e; break; } }
  if(nearEn){ if(Math.random()<0.12) dodge(); else heroAttack(); return; }
- // Determine desired target
  let target=null, goal='', sig='';
  if(keyId && !keyId.got){ target={x:keyId.x,z:keyId.z}; goal='key'; sig='key:'+keyId.x+','+keyId.z; }
  else if(doors[0] && doors[0].locked && keyId && keyId.got){ target=doors[0]; goal='unlock'; sig='unlock'; }
@@ -319,7 +340,6 @@ function aiDecide(force){
    else if(ch){ target=ch; goal='chest'; sig='chest:'+ch.x+','+ch.z; }
  }
  if(!target){
-   // explore: reuse existing path if any
    if(aiPath.length && !force) return;
    aiGoal='explore'; aiKey=null; aiPath=[];
    for(let tries=0;tries<20;tries++){
@@ -329,14 +349,12 @@ function aiDecide(force){
    for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){ if(walkable(u.gx+dx,u.gz+dz)){ aiPath=[[u.gx+dx,u.gz+dz]]; return; } }
    return;
  }
- // Arrival checks (world/grid distance)
  const gd=Math.hypot(target.x-u.gx, target.z-u.gz);
  if(goal==='key' && gd<1.6){ keyId.got=true; if(keyId.mesh) scene.remove(keyId.mesh); pickups=pickups.filter(p=>p.type!=='key'); showMsg('🔑 KEY FOUND!',2000); blip(900,.2,'sine',.12,400); lastProgress=time; aiPath=[]; aiKey=null; return; }
  if(goal==='unlock' && gd<1.8){ unlockDoor(); aiPath=[]; aiKey=null; return; }
  if(goal==='stairs' && gd<1.5){ descend(); aiPath=[]; aiKey=null; return; }
  if(goal==='chest' && gd<1.6 && target.opened===false){ openChest(target); aiPath=[]; aiKey=null; return; }
  if(goal.indexOf('hunt')===0 && gd<=1.5){ heroAttack(); return; }
- // If we already have a valid path to same signature, keep following it
  if(!force && aiPath.length && aiKey===sig) return;
  aiGoal=goal; aiKey=sig;
  const p=findPath(u.gx,u.gz,target.x,target.z);
@@ -344,7 +362,7 @@ function aiDecide(force){
  else if(force){ aiKey=null; aiPath=[]; }
 }
 function openChest(ch){ if(ch.opened) return; ch.opened=true; ch.g.rotation.y+=0.4; ch.g.scale.y=0.6; const g=8+Math.floor(rnd()*14); gold+=g; if(rnd()<0.6) potions++; showMsg('CHEST! +'+g+' GOLD',1600); sCoin(); dropLoot(ch.x,ch.z); updateHUD(); lastProgress=time; }
-function unlockDoor(){ const d=doors[0]; if(!d||!d.locked) return; d.locked=false; d.g.scale.set(1,0.15,1); grid[d.z][d.x]=0; showMsg('🔓 DOOR UNLOCKED!',2000); sDoor(); lastProgress=time; }
+function unlockDoor(){ const d=doors[0]; if(!d||!d.locked) return; d.locked=false; d.g.scale.set(1,0.15,1); grid[d.z][d.x]=0; showMsg('🔓 DOOR UNLOCKED!',2000); sDoor(); lastProgress=time; aiPath=[]; aiKey=null; }
 function descend(){ depth++; sStairs(); showMsg('DESCENDING...',1500);
  if(gold>=15&&rnd()<0.7){ maxHP++; gold-=15; showMsg('SHRINE: +1 MAX HEART!',2200); }
  else if(gold>=20&&rnd()<0.5){ dmg++; gold-=20; showMsg('SHRINE: SWORD +1!',2200); }
@@ -367,26 +385,22 @@ window.addEventListener('gamepadconnected',()=>takeOver());
 function moveHero(dx,dz,dt){
  if(dt<=0) dt=0.016;
  const u=hero.userData; if(gameOverT>0) return;
- if(u.dodgeT>0){ u.dodgeT-=dt; hero.position.addScaledVector(u.dodgeVel,dt); u.walkPhase+=dt*22; }
+ // NOTE: attackT/dodgeT/invuln are decremented every frame in animate() — not here.
+ if(u.dodgeT>0){ hero.position.addScaledVector(u.dodgeVel||new THREE.Vector3(1,0,0),dt); u.walkPhase+=dt*22; }
  else if(Math.abs(dx)>0.001||Math.abs(dz)>0.001){
    const len=Math.hypot(dx,dz)||1; dx/=len; dz/=len; u.lastDir=new THREE.Vector3(dx,0,dz);
    const speed=4.2;
    let nx=hero.position.x+dx*speed*dt, nz=hero.position.z+dz*speed*dt;
-   // Axis-separated collision using the tile the new position would enter.
-   // Checking the *entered* tile only (not current) lets hero leave adjacent walls.
    const blocked=(x,z)=>isWall(x,z)||isProp(x,z);
    const gxX=Math.round(nx+gridW/2-0.5), gzZ=Math.round(nz+gridH/2-0.5);
    if(!blocked(gxX,gzZ)){ hero.position.x=nx; hero.position.z=nz; }
    else if(!blocked(gxX, Math.round(hero.position.z+gridH/2-0.5))) hero.position.x=nx;
    else if(!blocked(Math.round(hero.position.x+gridW/2-0.5), gzZ)) hero.position.z=nz;
-   // If still not moving (corner), try sliding toward the path tile directly
    hero.rotation.y=Math.atan2(dx,dz); u.walkPhase+=dt*11;
    if(Math.sin(u.walkPhase)>0.95 && !u.stepped){ u.stepped=true; sStep(); } if(Math.sin(u.walkPhase)<0.2) u.stepped=false;
    lastProgress=time;
  } else u.walkPhase*=0.9;
  u.gx=Math.round(hero.position.x+gridW/2-0.5); u.gz=Math.round(hero.position.z+gridH/2-0.5);
- if(u.attackT>0) u.attackT-=dt;
- if(u.invuln>0) u.invuln-=dt;
  const sw=Math.sin(u.walkPhase)*0.5; heroParts.legL.rotation.x=sw; heroParts.legR.rotation.x=-sw; heroParts.armL.rotation.x=-sw*0.7;
  heroParts.torchG.rotation.z=Math.sin(u.walkPhase)*0.12 + Math.sin(time*2.3)*0.05;
  heroParts.torchG.rotation.x=Math.sin(u.walkPhase*0.5)*0.08;
@@ -396,7 +410,6 @@ function moveHero(dx,dz,dt){
 }
 
 buildHero(); newRun(); updateSndBtn();
-// Hide title by ~2.8s at latest: fade at 1.8s, display:none shortly after
 setTimeout(()=>{ const t=document.getElementById('title'); t.style.opacity='0'; t.style.pointerEvents='none'; setTimeout(()=>{ t.style.display='none'; },750); },1800);
 
 const clock=new THREE.Clock();
@@ -414,6 +427,15 @@ function updateWallCutaway(){
 function animate(){
  requestAnimationFrame(animate); const dt=Math.min(0.05,clock.getDelta()); time+=dt;
  if(gameOverT>0){ gameOverT-=dt; if(gameOverT<=0) newRun(); }
+ // FIX 1: timers ALWAYS tick every frame, even with empty aiPath / no moveHero call
+ if(hero && hero.userData){
+   const u=hero.userData;
+   if(u.attackT>0) u.attackT=Math.max(0,u.attackT-dt);
+   if(u.dodgeT>0) u.dodgeT=Math.max(0,u.dodgeT-dt);
+   if(u.invuln>0) u.invuln=Math.max(0,u.invuln-dt);
+ }
+ // FIX 2: proximity pickup / unlock / descend every frame, independent of aiDecide
+ if(gameOverT<=0) proximityInteract();
  if(mode==='player' && time-lastInput>6){ mode='attract'; document.getElementById('mode').textContent='◆ ATTRACT MODE'; document.getElementById('mode').style.color='#9fb2d8'; }
  let mx=0,mz=0;
  if(hitPause>0){ hitPause-=dt; }
@@ -424,22 +446,41 @@ function animate(){
      const gp=navigator.getGamepads&&navigator.getGamepads()[0]; if(gp){ if(Math.abs(gp.axes[0])>0.3)mx=gp.axes[0]; if(Math.abs(gp.axes[1])>0.3)mz=gp.axes[1]; if(gp.buttons[0]&&gp.buttons[0].pressed) heroAttack(); if(gp.buttons[1]&&gp.buttons[1].pressed) dodge(); }
      lastInput=time; moveHero(mx,mz,dt);
    } else {
+     // FIX 3: overlapping-enemy combat even when aiPath empty
+     for(const e of enemies){ if(e.hp>0 && Math.hypot(e.g.position.x-hero.position.x,e.g.position.z-hero.position.z)<Math.max(1.9,1.7*e.scale+0.6)){ heroAttack(); break; } }
      aiTimer-=dt;
      if(aiTimer<=0){ aiTimer=0.5; aiDecide(false); }
      if(aiPath&&aiPath.length){
-       // Drop stale first steps that are already reached / behind hero
        while(aiPath.length && Math.hypot(aiPath[0][0]-hero.userData.gx, aiPath[0][1]-hero.userData.gz)<0.01) aiPath.shift();
        if(aiPath.length){
          const [tx,tz]=aiPath[0]; const wx=tx-gridW/2+0.5, wz=tz-gridH/2+0.5;
          const dx=wx-hero.position.x, dz=wz-hero.position.z; const d=Math.hypot(dx,dz);
          if(d<0.28) aiPath.shift();
          else moveHero(dx/d,dz/d,dt);
-       }
+       } else { aiDecide(false); }
      } else {
        aiDecide(false);
      }
+     // FIX 4: watchdog — no position change AND no progress (slain/gold/hp/key/door)
+     if(!wdSnapPos) { wdSnapPos={x:hero.position.x,z:hero.position.z}; wdSnapTime=time; wdSnapSlain=slain; wdSnapGold=gold; wdSnapHp=hp; }
+     const moved=Math.hypot(hero.position.x-wdSnapPos.x, hero.position.z-wdSnapPos.z);
+     const progressed = slain!==wdSnapSlain || gold!==wdSnapGold || hp!==wdSnapHp || (keyId&&keyId.got) || (doors[0]&&!doors[0].locked);
+     if(time-wdSnapTime>3){
+       if(moved<0.6 && !progressed){
+         hero.userData.attackT=0; hero.userData.dodgeT=0; // clear stale blockers
+         aiPath=[]; aiKey=null; aiTimer=0; aiGoal='watchdog recovery';
+         // Force a fresh reachable target via forced decide; if that yields no path, pick random walkable
+         aiDecide(true);
+         if(!aiPath.length){
+           for(let t=0;t<30;t++){ const tx=1+Math.floor(Math.random()*(gridW-2)), tz=1+Math.floor(Math.random()*(gridH-2)); if(walkable(tx,tz)&&Math.hypot(tx-hero.userData.gx,tz-hero.userData.gz)>2){ const p=findPath(hero.userData.gx,hero.userData.gz,tx,tz); if(p.length){ aiPath=p; aiKey='recovery:'+tx+','+tz; break; } } }
+           if(!aiPath.length){ for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){ if(walkable(hero.userData.gx+dx,hero.userData.gz+dz)){ aiPath=[[hero.userData.gx+dx,hero.userData.gz+dz]]; break; } } }
+         }
+         lastProgress=time;
+       }
+       wdSnapPos={x:hero.position.x,z:hero.position.z}; wdSnapTime=time; wdSnapSlain=slain; wdSnapGold=gold; wdSnapHp=hp;
+     }
      if(time-lastProgress>3){ aiPath=[]; aiKey=null; aiDecide(true); }
-     if(time-lastProgress>6){ aiGoal='watchdog replan'; aiPath=[]; aiKey=null; aiDecide(true); lastProgress=time; }
+     if(time-lastProgress>6){ aiGoal='watchdog replan'; hero.userData.attackT=0; hero.userData.dodgeT=0; aiPath=[]; aiKey=null; aiDecide(true); lastProgress=time; }
    }
  }
  for(let e of enemies.slice()){
